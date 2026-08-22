@@ -18,6 +18,7 @@ const DOC_TYPES = [
   { type: "EDUCATION", label: "Education" },
   { type: "VOTER_ID", label: "Voter ID" },
   { type: "DISCHARGE_BOOK", label: "Discharge Book" },
+  { type: "OTHER", label: "Others"},
 ];
 
 async function buildReportFilter(filters: ReportFilters) {
@@ -325,7 +326,8 @@ export class ReportService {
       { type: "BANK_PASSBOOK", header: "BANK PASSBOOK DOC", linkText: "Passbook" },
       { type: "EDUCATION", header: "EDUCATION DOC", linkText: "Education" },
       { type: "VOTER_ID", header: "VOTER ID DOC", linkText: "Voter ID" },
-      { type: "DISCHARGE_BOOK", header: "DISCHARGE BOOK DOC", linkText: "Discharge Book" }
+      { type: "DISCHARGE_BOOK", header: "DISCHARGE BOOK DOC", linkText: "Discharge Book" },
+      { type: "OTHER", header: "OTHERS DOC", linkText: "Others" },
     ];
 
     const documentColumns = excelDocMappings.map((dt) => ({
