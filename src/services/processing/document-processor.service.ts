@@ -10,23 +10,14 @@ export class DocumentProcessorService {
     const metadata = await sharp(imageBuffer).metadata();
     const width = metadata.width || 280;
     const height = metadata.height || 380;
+    
+    // Calculate the square size using the minimum dimension of the original image
     const size = Math.min(width, height);
 
-    const overlaySvg = Buffer.from(
-      `<svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <mask id="circle-hole">
-            <rect width="100%" height="100%" fill="white" />
-            <circle cx="${size / 2}" cy="${size / 2}" r="${size / 2}" fill="black" />
-          </mask>
-        </defs>
-        <rect width="100%" height="100%" fill="#FFFFFF" mask="url(#circle-hole)" />
-      </svg>`,
-    );
-
+    // Perform a true center square crop and output as a standard JPEG.
+    // The circular SVG mask and composite step have been entirely removed.
     const buffer = await sharp(imageBuffer)
       .resize(size, size, { fit: "cover", position: "center" })
-      .composite([{ input: overlaySvg, blend: "over" }])
       .jpeg({ quality: 90 })
       .toBuffer();
 
