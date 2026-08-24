@@ -13,6 +13,7 @@ type EmployeeWithRejectReason = Employee & {
 export class EmployeeService {
   static async registerEmployee(
     data: Prisma.EmployeeCreateInput,
+    createdByUserId?: string
   ): Promise<Employee> {
     const orConditions: any[] = [
       { mobile: data.mobile },
@@ -60,6 +61,7 @@ export class EmployeeService {
     return prisma.employee.create({
       data: {
         ...data,
+        createdBy: createdByUserId ? { connect: { id: createdByUserId } } : undefined,
         dateOfBirth,
         joiningDate,
         status: EmployeeStatus.PENDING,
@@ -123,7 +125,7 @@ export class EmployeeService {
     const unitNames = user.units.map((u) => u.unit.name);
 
     return prisma.employee.findMany({
-      where: { unit: { in: unitNames } },
+      where: { createdByUserId: userId, unit: { in: unitNames } },
       orderBy: { uploadedAt: "desc" },
       select: {
         id: true,

@@ -8,8 +8,8 @@ export const register: RequestHandler = async (req, res): Promise<void> => {
   try {
     const user = (req as any).user;
 
-    // Strict Backend Validation: NEVER trust the frontend
-    if (user && user.role === "USER") {
+    // Strict Backend Validation
+    if (user && (user.role === "USER" || user.role === "SUPERVISOR")) {
       const hasUnit = await UserService.checkUserHasUnitByName(
         user.id,
         req.body.unit,
@@ -24,7 +24,11 @@ export const register: RequestHandler = async (req, res): Promise<void> => {
       }
     }
 
-    const employee = await EmployeeService.registerEmployee(req.body);
+    // Capture the ID if the creator is a mobile supervisor/user
+    const createdByUserId = (user && (user.role === "SUPERVISOR" || user.role === "USER")) ? user.id : undefined;
+
+    // Pass createdByUserId to the service
+    const employee = await EmployeeService.registerEmployee(req.body, createdByUserId);
     res.status(201).json({ success: true, data: employee });
   } catch (error: any) {
     const statusCode = error.message.includes("already") ? 409 : 400;

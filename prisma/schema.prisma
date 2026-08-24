@@ -19,6 +19,7 @@ model User {
   updatedAt   DateTime @updatedAt
 
   units UserUnit[]
+  employees  Employee[] @relation("EmployeeCreatedBy")
 }
 
 model Unit {
@@ -98,9 +99,12 @@ model Employee {
   rejectReason           String?
   correctionRemark       String?
   unit                   String?
+  createdByUserId        String?
+  createdBy              User?            @relation("EmployeeCreatedBy", fields: [createdByUserId], references: [id])
   documents              Document[]
 
   @@index([firstName, surname])
+  @@index([createdByUserId])
 }
 
 model Admin {
