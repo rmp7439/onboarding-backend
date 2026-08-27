@@ -18,7 +18,7 @@ const DOC_TYPES = [
   { type: "EDUCATION", label: "Education" },
   { type: "VOTER_ID", label: "Voter ID" },
   { type: "DISCHARGE_BOOK", label: "Discharge Book" },
-  { type: "OTHER", label: "Others"},
+  { type: "OTHER", label: "Others" },
 ];
 
 async function buildReportFilter(filters: ReportFilters) {
@@ -27,7 +27,7 @@ async function buildReportFilter(filters: ReportFilters) {
   if (filters.year) {
     const year = parseInt(filters.year, 10);
     if (filters.month) {
-      const month = parseInt(filters.month, 10) - 1; 
+      const month = parseInt(filters.month, 10) - 1;
       if (filters.day) {
         const day = parseInt(filters.day, 10);
         where.joiningDate = {
@@ -85,7 +85,7 @@ function renderEmployeeProfileLayout(
     if (doc.y > doc.page.height - 100) {
       doc.addPage();
     }
-    
+
     doc.fontSize(14).font("Helvetica-Bold").fillColor("#2563eb").text(title);
     doc.moveDown(0.5);
     doc.fontSize(10).font("Helvetica").fillColor("#000000");
@@ -110,26 +110,31 @@ function renderEmployeeProfileLayout(
 
   const formatEnum = (str: string | null) => {
     if (!str) return "N/A";
-    return str.replace(/_/g, ' ').replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase());
+    return str
+      .replace(/_/g, " ")
+      .replace(
+        /\w\S*/g,
+        (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase(),
+      );
   };
 
   addSection("Personal Details", {
-    "Name": `${employee.firstName} ${employee.surname}`,
+    Name: `${employee.firstName} ${employee.surname}`,
     "Father Name": employee.fatherName,
     "Husband Name": employee.husbandName,
-    "Gender": formatEnum(employee.gender),
+    Gender: formatEnum(employee.gender),
     "Blood Group": formatEnum(employee.bloodGroup),
     "Marital Status": formatEnum(employee.maritalStatus),
-    "Education": formatEnum(employee.education),
+    Education: formatEnum(employee.education),
     "Date of Birth": employee.dateOfBirth.toISOString().split("T")[0],
     "Phone Number": employee.mobile,
   });
 
   addSection("Identity Information", {
-    "Aadhaar": employee.aadhaar,
-    "PAN": employee.pan,
-    "UAN": employee.uan,
-    "ESIC": employee.esic,
+    Aadhaar: employee.aadhaar,
+    PAN: employee.pan,
+    UAN: employee.uan,
+    ESIC: employee.esic,
     "Driving Licence": employee.drivingLicence,
   });
 
@@ -154,21 +159,21 @@ function renderEmployeeProfileLayout(
   });
 
   addSection("Emergency Contact", {
-    "Name": employee.emergencyName,
-    "Relationship": employee.emergencyRelation,
-    "Phone": employee.emergencyPhone,
+    Name: employee.emergencyName,
+    Relationship: employee.emergencyRelation,
+    Phone: employee.emergencyPhone,
   });
 
   addSection("Nominee Details", {
     "Nominee Name": employee.nomineeName,
-    "Relationship": employee.nomineeRelation,
+    Relationship: employee.nomineeRelation,
     "Mobile Number": employee.nomineeMobile,
   });
 
   if (doc.y > doc.page.height - 150) {
     doc.addPage();
   }
-  
+
   doc
     .fontSize(14)
     .font("Helvetica-Bold")
@@ -180,7 +185,7 @@ function renderEmployeeProfileLayout(
     if (doc.y > doc.page.height - 50) {
       doc.addPage();
     }
-    
+
     const docItem = employee.documents.find((d: any) => d.type === dt.type);
 
     doc
@@ -315,18 +320,30 @@ export class ReportService {
       { header: "Police Station", key: "policeStation", width: 20 },
       { header: "Driving Licence Number", key: "drivingLicence", width: 20 },
       { header: "Highest Education", key: "education", width: 20 },
-      { header: "Marital Status", key: "maritalStatus", width: 15 }
+      { header: "Marital Status", key: "maritalStatus", width: 15 },
     ];
 
     // Explicit mappings for documents to guarantee requested headers and view labels
     const excelDocMappings = [
       { type: "AADHAAR", header: "AADHAAR DOC", linkText: "Aadhaar" },
       { type: "PAN", header: "PAN DOC", linkText: "Pan" },
-      { type: "DRIVING_LICENSE", header: "DRIVING LICENSE DOC", linkText: "Driving Licence" },
-      { type: "BANK_PASSBOOK", header: "BANK PASSBOOK DOC", linkText: "Passbook" },
+      {
+        type: "DRIVING_LICENSE",
+        header: "DRIVING LICENSE DOC",
+        linkText: "Driving Licence",
+      },
+      {
+        type: "BANK_PASSBOOK",
+        header: "BANK PASSBOOK DOC",
+        linkText: "Passbook",
+      },
       { type: "EDUCATION", header: "EDUCATION DOC", linkText: "Education" },
       { type: "VOTER_ID", header: "VOTER ID DOC", linkText: "Voter ID" },
-      { type: "DISCHARGE_BOOK", header: "DISCHARGE BOOK DOC", linkText: "Discharge Book" },
+      {
+        type: "DISCHARGE_BOOK",
+        header: "DISCHARGE BOOK DOC",
+        linkText: "Discharge Book",
+      },
       { type: "OTHER", header: "OTHERS DOC", linkText: "Others" },
     ];
 
@@ -341,12 +358,14 @@ export class ReportService {
 
     const getDocHyperlink = (docs: any[], type: string, label: string) => {
       const doc = docs.find((d) => d.type === type);
+
       if (doc) {
         return {
           text: `View ${label}`,
           hyperlink: `${baseUrl}/reports/document/${doc.id}/download`,
         };
       }
+
       return "Not Uploaded";
     };
 
@@ -387,18 +406,22 @@ export class ReportService {
         designationCode: "",
         empCatCode: "",
         localAdd1: emp.currentAddress || "",
-        localAdd2: emp.currentCity ? `${emp.currentCity}, ${emp.currentState || ''}`.replace(/,\s*$/, '') : "",
+        localAdd2: emp.currentCity
+          ? `${emp.currentCity}, ${emp.currentState || ""}`.replace(/,\s*$/, "")
+          : "",
         localPincode: emp.currentPinCode || "",
         permanentAdd1: emp.permanentAddress || "",
-        permanentAdd2: emp.city ? `${emp.city}, ${emp.state || ''}`.replace(/,\s*$/, '') : "",
+        permanentAdd2: emp.city
+          ? `${emp.city}, ${emp.state || ""}`.replace(/,\s*$/, "")
+          : "",
         permanentPincode: emp.pinCode || "",
         compId: "",
         error: "",
-        
+
         // Exact Appended Columns After Error
         nomineeName: emp.nomineeName || "",
         nomineeRelation: emp.nomineeRelation || "",
-        nomineeDob: "", 
+        nomineeDob: "",
         nomineeMobile: emp.nomineeMobile || "",
         nomineePercentage: 100, // Hardcoded requirement
         currCity: emp.currentCity || "",
@@ -407,8 +430,19 @@ export class ReportService {
         permState: emp.state || "",
         policeStation: emp.permanentPoliceStation || "",
         drivingLicence: emp.drivingLicence || "",
-        education: emp.education ? emp.education.replace(/_/g, ' ').replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase()) : "",
-        maritalStatus: emp.maritalStatus ? emp.maritalStatus.charAt(0).toUpperCase() + emp.maritalStatus.slice(1).toLowerCase() : "",
+        education: emp.education
+          ? emp.education
+              .replace(/_/g, " ")
+              .replace(
+                /\w\S*/g,
+                (txt) =>
+                  txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase(),
+              )
+          : "",
+        maritalStatus: emp.maritalStatus
+          ? emp.maritalStatus.charAt(0).toUpperCase() +
+            emp.maritalStatus.slice(1).toLowerCase()
+          : "",
         additionalCol1: "Processed",
       };
 

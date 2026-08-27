@@ -2,6 +2,8 @@ import { Request, Response } from "express";
 import { ReportService } from "../services/reporting/report.service";
 import { prisma } from "../config/prisma";
 import { StorageService } from "../services/storage/storage.service";
+import { PDFDocument } from "pdf-lib";
+import axios from "axios";
 
 export const exportExcel = async (
   req: Request,
@@ -113,18 +115,61 @@ export const getReportEmployeeDetail = async (
 
 export const downloadReportDocument = async (req: Request, res: Response): Promise<void> => {
   try {
-    const document = await prisma.document.findUnique({
-      where: { id: String(req.params.docId) }
+    const anchorDoc = await prisma.document.findUnique({
+      where: { id: String(req.params.docId) },
+      include: { employee: true }
     });
 
-    if (!document) {
+    if (!anchorDoc) {
       res.status(404).send("Document not found.");
       return;
     }
 
-    const signedUrl = await StorageService.getSignedUrl(document.storedFilename);
-    // Send a 302 redirect so the browser downloads/opens the raw file
-    res.redirect(signedUrl);
+    const allDocs = await prisma.document.findMany({
+      where: { 
+        employeeId: anchorDoc.employeeId, 
+        type: anchorDoc.type 
+      },
+      orderBy: { uploadedAt: 'asc' }
+    });
+
+    if (allDocs.length === 1) {
+      const signedUrl = await StorageService.getSignedUrl(allDocs[0].storedFilename);
+      res.redirect(signedUrl);
+      return;
+    }
+
+    const mergedPdf = await PDFDocument.create();
+
+    for (const doc of allDocs) {
+      try {
+        const signedUrl = await StorageService.getSignedUrl(doc.storedFilename);
+        const response = await axios.get(signedUrl, { responseType: 'arraybuffer' });
+        
+        const pdfToMerge = await PDFDocument.load(response.data);
+        const copiedPages = await mergedPdf.copyPages(pdfToMerge, pdfToMerge.getPageIndices());
+        
+        copiedPages.forEach((page) => {
+          mergedPdf.addPage(page);
+        });
+      } catch (err) {
+        console.error(`[ERROR] Failed to process document ID ${doc.id}:`, err);
+        res.status(500).send("Corrupted source document encountered. Cannot generate PDF.");
+        return;
+      }
+    }
+
+    const mergedPdfBytes = await mergedPdf.save();
+    const pdfBuffer = Buffer.from(mergedPdfBytes);
+
+    const safeName = `${anchorDoc.employee.firstName} ${anchorDoc.employee.surname}`.trim().toUpperCase().replace(/\s+/g, '_');
+    const safeType = anchorDoc.type.toUpperCase().replace(/\s+/g, '_');
+    const filename = `${safeName}_${safeType}.pdf`;
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Content-Length', pdfBuffer.length.toString());
+    res.send(pdfBuffer);
   } catch (error: any) {
     res.status(500).send("Failed to generate document link.");
   }
