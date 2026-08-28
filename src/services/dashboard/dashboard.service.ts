@@ -21,7 +21,7 @@ export class DashboardService {
       prisma.employee.count({ where: { status: 'REJECTED' } }),
       prisma.employee.count({ where: { uploadedAt: { gte: startOfToday } } }),
       prisma.employee.findMany({
-        take: 8,
+        take: 5,
         orderBy: { uploadedAt: 'desc' },
         select: {
           id: true,
