@@ -64,13 +64,14 @@ export class AdminService {
 
   static async updateAdmin(
     id: string,
-    data: { name?: string; username?: string; active?: boolean },
+    // Removed active?: boolean from the payload schema
+    data: { name?: string; username?: string },
     actor: ActorContext,
   ) {
     const targetAdmin = await prisma.admin.findUnique({ where: { id } });
     if (!targetAdmin) throw new Error("Admin not found.");
 
-    if (targetAdmin.role === "DEV" || targetAdmin.username === "nikhil") {
+    if (targetAdmin.role === "DEV" || targetAdmin.role === "SUPER_ADMIN") {
       throw new Error("This protected account cannot be modified.");
     }
 
@@ -99,10 +100,9 @@ export class AdminService {
       targetAdmin,
       updatedAdmin,
     );
-    let action = "ADMIN_UPDATED";
-    if (targetAdmin.active && data.active === false) action = "ADMIN_DISABLED";
-    else if (!targetAdmin.active && data.active === true)
-      action = "ADMIN_ENABLED";
+    
+    // Removed the dynamic ADMIN_DISABLED / ADMIN_ENABLED log action logic
+    const action = "ADMIN_UPDATED";
 
     if (changes.length > 0) {
       await ActivityLogService.logAction({
@@ -124,7 +124,7 @@ export class AdminService {
     const targetAdmin = await prisma.admin.findUnique({ where: { id } });
     if (!targetAdmin) throw new Error("Admin not found.");
 
-    if (targetAdmin.role === "DEV" || targetAdmin.username === "nikhil") {
+    if (targetAdmin.role === "DEV" || targetAdmin.role === "SUPER_ADMIN") {
       throw new Error(
         "This protected account password cannot be reset via this endpoint.",
       );
@@ -136,7 +136,6 @@ export class AdminService {
       data: { password: hashedPassword },
     });
 
-    // Log the password change immutably without exposing the secret
     await ActivityLogService.logAction({
       action: "ADMIN_PASSWORD_UPDATED",
       actor,
@@ -149,15 +148,12 @@ export class AdminService {
     const targetAdmin = await prisma.admin.findUnique({ where: { id } });
     if (!targetAdmin) throw new Error("Admin not found.");
 
-    if (targetAdmin.role === "DEV" || targetAdmin.username === "nikhil") {
-      throw new Error(
-        "This protected account cannot be deleted.",
-      );
+    if (targetAdmin.role === "DEV" || targetAdmin.role === "SUPER_ADMIN") {
+      throw new Error("This protected account cannot be deleted.");
     }
 
     const deletedAdmin = await prisma.admin.delete({ where: { id } });
 
-    // Log deletion
     await ActivityLogService.logAction({
       action: "ADMIN_DELETED",
       actor,

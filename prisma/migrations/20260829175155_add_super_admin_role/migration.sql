@@ -1,0 +1,1 @@
+UPDATE "Admin" SET "role" = 'SUPER_ADMIN' WHERE "username" = 'nikhil';

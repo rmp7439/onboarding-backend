@@ -272,7 +272,7 @@ export const deleteEmployee: RequestHandler = async (req, res): Promise<void> =>
   };
 
   // Strict Authorization Constraint
-  if (actorContext.username !== "dev" && actorContext.username !== "nikhil") {
+  if (actorContext.role !== "DEV" && actorContext.role !== "SUPER_ADMIN") {
     res.status(403).json({ 
       success: false, 
       error: "Forbidden: You do not have permission to delete employee records." 

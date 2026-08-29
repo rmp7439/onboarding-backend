@@ -1,0 +1,1 @@
+UPDATE "Admin" SET "name" = 'Rudra' WHERE "username" = 'dev';

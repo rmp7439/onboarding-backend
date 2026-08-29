@@ -13,29 +13,9 @@ import {
 
 const router = Router();
 
-router.get(
-  "/units",
-  authenticateToken,
-  RequireRole(ROLES.SUPERVISOR, ROLES.DEV, ROLES.ADMIN),
-  getUnits,
-);
-router.post(
-  "/units",
-  authenticateToken as RequestHandler,
-  RequireRole(ROLES.DEV) as RequestHandler,
-  createUnit as RequestHandler,
-);
-router.put(
-  "/units/:id",
-  authenticateToken as RequestHandler,
-  RequireRole(ROLES.DEV) as RequestHandler,
-  updateUnit as RequestHandler,
-);
-router.delete(
-  "/units/:id",
-  authenticateToken as RequestHandler,
-  RequireRole(ROLES.DEV) as RequestHandler,
-  deleteUnit as RequestHandler,
-);
+router.get("/units", authenticateToken as RequestHandler, RequireRole(ROLES.SUPERVISOR, ROLES.DEV, ROLES.SUPER_ADMIN, ROLES.ADMIN) as RequestHandler, getUnits as RequestHandler);
+router.post("/units", authenticateToken as RequestHandler, RequireRole(ROLES.DEV, ROLES.SUPER_ADMIN) as RequestHandler, createUnit as RequestHandler);
+router.put("/units/:id", authenticateToken as RequestHandler, RequireRole(ROLES.DEV, ROLES.SUPER_ADMIN) as RequestHandler, updateUnit as RequestHandler);
+router.delete("/units/:id", authenticateToken as RequestHandler, RequireRole(ROLES.DEV, ROLES.SUPER_ADMIN) as RequestHandler, deleteUnit as RequestHandler);
 
 export default router;

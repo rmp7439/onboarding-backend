@@ -4,11 +4,10 @@ import { authenticateToken, RequireRole, ROLES } from "../middleware/auth.middle
 
 const router = Router();
 
-// Only DEV and ADMIN can access the audit logs
 router.get(
   "/activity-logs", 
   authenticateToken as RequestHandler, 
-  RequireRole(ROLES.DEV, ROLES.ADMIN) as RequestHandler, 
+  RequireRole(ROLES.DEV, ROLES.SUPER_ADMIN, ROLES.ADMIN) as RequestHandler, 
   getLogs as RequestHandler
 );
 

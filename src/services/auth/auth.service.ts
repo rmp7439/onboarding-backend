@@ -112,7 +112,7 @@ export class AuthService {
         data: {
           username: "dev",
           password: hashedPassword,
-          name: "System Admin",
+          name: "Rudra", 
           role: "DEV",
         },
       });

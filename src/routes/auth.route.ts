@@ -6,7 +6,6 @@ const router = Router();
 router.post('/auth/login', login as RequestHandler);
 router.post('/employee/auth/login', employeeLogin as RequestHandler);
 
-// Pass as separate arguments and cast as RequestHandler to satisfy TS
-router.patch('/admin/password', authenticateToken as RequestHandler, RequireRole(ROLES.DEV, ROLES.ADMIN) as RequestHandler, changeAdminPassword as RequestHandler);
+router.patch('/admin/password', authenticateToken as RequestHandler, RequireRole(ROLES.DEV, ROLES.SUPER_ADMIN, ROLES.ADMIN) as RequestHandler, changeAdminPassword as RequestHandler);
 
 export default router;
