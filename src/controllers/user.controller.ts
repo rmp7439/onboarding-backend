@@ -2,6 +2,18 @@ import { Request, Response } from 'express';
 import { UserService } from '../services/user/user.service';
 import { prisma } from '../config/prisma';
 
+const getActorContext = (req: Request) => {
+  const adminReq = (req as any).admin || (req as any).user;
+  return {
+    id: adminReq?.id || 'unknown',
+    name: adminReq?.name || adminReq?.username || 'unknown',
+    username: adminReq?.username || 'unknown',
+    role: adminReq?.role || 'unknown',
+    ip: req.ip,
+    userAgent: req.get('User-Agent')
+  };
+};
+
 const MOBILE_REGEX = /^[6-9]\d{9}$/;
 
 export const getUsers = async (req: Request, res: Response): Promise<void> => {
@@ -17,7 +29,6 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
   try {
     const { userId, name, mobile, password } = req.body;
     
-    // Validate new userId requirement
     if (!userId || !name || !mobile || !password) {
       res.status(400).json({ success: false, error: 'User ID, name, mobile, and password are required.' });
       return;
@@ -28,7 +39,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
       return;
     }
     
-    const user = await UserService.createUser(req.body);
+    const user = await UserService.createUser(req.body, getActorContext(req));
     res.status(201).json({ success: true, data: user });
   } catch (error: any) {
     const statusCode = error.message.includes('already registered') ? 409 : 400;
@@ -43,7 +54,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
       res.status(400).json({ success: false, error: 'Please enter a valid 10-digit mobile number.' });
       return;
     }
-    const user = await UserService.updateUser(String(id), req.body);
+    const user = await UserService.updateUser(String(id), req.body, getActorContext(req));
     res.status(200).json({ success: true, data: user });
   } catch (error: any) {
     const statusCode = error.message.includes('already registered') ? 409 : 400;
@@ -54,7 +65,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
 export const deleteUser = async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    await UserService.deleteUser(String(id));
+    await UserService.deleteUser(String(id), getActorContext(req));
     res.status(200).json({ success: true, data: { deleted: true } });
   } catch (error: any) {
     res.status(500).json({ success: false, error: 'Failed to delete user.' });
@@ -71,7 +82,7 @@ export const assignUnits = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    const updatedUser = await UserService.assignUnits(String(id), unitIds);
+    const updatedUser = await UserService.assignUnits(String(id), unitIds, getActorContext(req));
     res.status(200).json({ success: true, data: updatedUser });
   } catch (error: any) {
     const statusCode = error.message.includes('not found') ? 404 : 400;
@@ -113,7 +124,7 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    await UserService.resetPassword(String(id), password);
+    await UserService.resetPassword(String(id), password, getActorContext(req));
     res.status(200).json({ success: true, data: { message: "Password reset successfully." } });
   } catch (error: any) {
     const statusCode = error.message.includes('not found') ? 404 : 400;

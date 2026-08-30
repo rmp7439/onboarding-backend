@@ -1,5 +1,6 @@
 import { prisma } from "../../config/prisma";
 import bcrypt from "bcryptjs";
+import { ActivityLogService, ActorContext } from "../logging/activity-log.service";
 
 export class UserService {
   static async getUsers() {
@@ -25,7 +26,7 @@ export class UserService {
 
   static async getMe(userId: string) {
     const user = await prisma.user.findUnique({
-      where: { id: userId }, // Note: This userId variable refers to the CUID primary key from the JWT token
+      where: { id: userId },
       include: { units: { include: { unit: true } } },
     });
 
@@ -36,7 +37,7 @@ export class UserService {
       userId: user.userId,
       name: user.name,
       mobile: user.mobile,
-      role: "SUPERVISOR", // Swapped "USER" for "SUPERVISOR"
+      role: "SUPERVISOR",
       units: user.units.map((u) => ({ id: u.unit.id, name: u.unit.name })),
     };
   }
@@ -50,7 +51,7 @@ export class UserService {
     return user.units.some((u) => u.unit.name === unitName);
   }
 
-  static async createUser(data: any) {
+  static async createUser(data: any, actor: ActorContext) {
     const existingMobile = await prisma.user.findUnique({
       where: { mobile: data.mobile },
     });
@@ -63,7 +64,7 @@ export class UserService {
 
     const hashedPassword = await bcrypt.hash(data.password, 10);
 
-    return prisma.user.create({
+    const newUser = await prisma.user.create({
       data: {
         userId: data.userId,
         name: data.name,
@@ -80,9 +81,22 @@ export class UserService {
         isProtected: true,
       },
     });
+
+    await ActivityLogService.logAction({
+      action: "USER_CREATED",
+      actor,
+      target: { id: newUser.id, name: newUser.name, type: "USER" },
+      changes: [
+        { field: "name", old: null, new: newUser.name },
+        { field: "userId", old: null, new: newUser.userId },
+        { field: "mobile", old: null, new: newUser.mobile }
+      ]
+    });
+
+    return newUser;
   }
 
-  static async updateUser(id: string, data: any) {
+  static async updateUser(id: string, data: any, actor: ActorContext) {
     if (data.mobile) {
       const existing = await prisma.user.findUnique({
         where: { mobile: data.mobile },
@@ -99,9 +113,11 @@ export class UserService {
         throw new Error("User ID is already registered.");
     }
 
+    const targetUser = await prisma.user.findUnique({ where: { id } });
+    if (!targetUser) throw new Error("User not found.");
+
     const updateData = { ...data };
 
-    // Security: Prevent overriding the isProtected flag via the UI/API
     if ("isProtected" in updateData) {
       delete updateData.isProtected;
     }
@@ -110,7 +126,7 @@ export class UserService {
       updateData.password = await bcrypt.hash(updateData.password, 10);
     }
 
-    return prisma.user.update({
+    const updatedUser = await prisma.user.update({
       where: { id },
       data: updateData,
       select: {
@@ -122,9 +138,21 @@ export class UserService {
         isProtected: true,
       },
     });
+
+    const changes = ActivityLogService.computeChanges(targetUser, updatedUser, ['password']);
+    if (changes.length > 0) {
+      await ActivityLogService.logAction({
+        action: "USER_UPDATED",
+        actor,
+        target: { id: updatedUser.id, name: updatedUser.name, type: "USER" },
+        changes,
+      });
+    }
+
+    return updatedUser;
   }
 
-  static async deleteUser(id: string) {
+  static async deleteUser(id: string, actor: ActorContext) {
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) throw new Error("User not found.");
     if (user.isProtected) {
@@ -133,16 +161,29 @@ export class UserService {
       );
     }
 
-    return prisma.user.delete({
+    await prisma.user.delete({
       where: { id },
     });
+
+    await ActivityLogService.logAction({
+      action: "USER_DELETED",
+      actor,
+      target: { id: user.id, name: user.name, type: "USER" }
+    });
+
+    return true;
   }
 
-  static async assignUnits(userId: string, unitIds: string[]) {
-    const user = await prisma.user.findUnique({ where: { id: userId } });
+  static async assignUnits(userId: string, unitIds: string[], actor: ActorContext) {
+    const user = await prisma.user.findUnique({ 
+      where: { id: userId },
+      include: { units: { include: { unit: true } } }
+    });
+    
     if (!user) throw new Error("User not found.");
 
-    // Execute deletion of old mappings and insertion of new ones in a single transaction
+    const oldUnitsStr = user.units.map(u => u.unit.name).sort().join(', ') || "None";
+
     await prisma.$transaction([
       prisma.userUnit.deleteMany({
         where: { userId },
@@ -152,7 +193,7 @@ export class UserService {
       }),
     ]);
 
-    return prisma.user.findUnique({
+    const updatedUser = await prisma.user.findUnique({
       where: { id: userId },
       include: {
         units: {
@@ -160,9 +201,22 @@ export class UserService {
         },
       },
     });
+
+    const newUnitsStr = updatedUser?.units.map(u => u.unit.name).sort().join(', ') || "None";
+
+    if (oldUnitsStr !== newUnitsStr) {
+      await ActivityLogService.logAction({
+        action: "USER_UNITS_UPDATED",
+        actor,
+        target: { id: user.id, name: user.name, type: "USER" },
+        changes: [{ field: "units", old: oldUnitsStr, new: newUnitsStr }]
+      });
+    }
+
+    return updatedUser;
   }
 
-  static async resetPassword(id: string, newPassword: string) {
+  static async resetPassword(id: string, newPassword: string, actor: ActorContext) {
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) throw new Error("User not found.");
     if (user.isProtected) {
@@ -173,7 +227,7 @@ export class UserService {
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-    return prisma.user.update({
+    const updatedUser = await prisma.user.update({
       where: { id },
       data: { password: hashedPassword },
       select: {
@@ -185,5 +239,14 @@ export class UserService {
         isProtected: true,
       },
     });
+
+    await ActivityLogService.logAction({
+      action: "USER_PASSWORD_UPDATED",
+      actor,
+      target: { id: updatedUser.id, name: updatedUser.name, type: "USER" },
+      changes: [{ field: "password", old: "***", new: "***" }]
+    });
+
+    return updatedUser;
   }
 }
