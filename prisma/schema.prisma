@@ -201,6 +201,7 @@ enum DocumentType {
   VOTER_ID
   DISCHARGE_BOOK
   OTHER
+  FORM
 }
 
 enum BloodGroup {

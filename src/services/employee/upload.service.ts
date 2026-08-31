@@ -66,6 +66,7 @@ export class UploadService {
       VOTER_ID: "VOTER_ID",
       DISCHARGE_BOOK: "DISCHARGE",
       OTHER: "OTHER",
+      FORM: "FORM",
     };
 
     const suffix = docTypeMap[type] || type.toString();

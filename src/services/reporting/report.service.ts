@@ -19,6 +19,7 @@ const DOC_TYPES = [
   { type: "VOTER_ID", label: "Voter ID" },
   { type: "DISCHARGE_BOOK", label: "Discharge Book" },
   { type: "OTHER", label: "Others" },
+  { type: "FORM", label: "Forms" },
 ];
 
 async function buildReportFilter(filters: ReportFilters) {
@@ -263,6 +264,16 @@ export class ReportService {
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet("Employees");
 
+    // Helper to safely convert UTC dates to localized Excel-native Date cells without off-by-one errors
+    const getExcelSafeDate = (dateObj: Date | null | undefined) => {
+      if (!dateObj) return "";
+      return new Date(
+        dateObj.getUTCFullYear(),
+        dateObj.getUTCMonth(),
+        dateObj.getUTCDate(),
+      );
+    };
+
     const baseColumns = [
       // Standard reference format strictly preserved
       { header: "EMPCODE", key: "empCode", width: 15 },
@@ -272,8 +283,8 @@ export class ReportService {
       { header: "F/H NAME", key: "fhName", width: 30 },
       { header: "MOTHER NAME", key: "motherName", width: 20 },
       { header: "STATUS", key: "status", width: 15 },
-      { header: "DOB", key: "dob", width: 15 },
-      { header: "DOJ", key: "doj", width: 15 },
+      { header: "DOB", key: "dob", width: 15, style: { numFmt: "dd/mm/yyyy" } },
+      { header: "DOJ", key: "doj", width: 15, style: { numFmt: "dd/mm/yyyy" } },
       { header: "GENDER", key: "gender", width: 10 },
       { header: "MOBILE", key: "mobile", width: 15 },
       { header: "JOB TYPE", key: "jobType", width: 15 },
@@ -310,7 +321,12 @@ export class ReportService {
       // EXACT order requested appended after Error
       { header: "Nominee Name", key: "nomineeName", width: 25 },
       { header: "Nominee Relationship", key: "nomineeRelation", width: 20 },
-      { header: "Nominee DOB", key: "nomineeDob", width: 15 },
+      {
+        header: "Nominee DOB",
+        key: "nomineeDob",
+        width: 15,
+        style: { numFmt: "dd/mm/yyyy" },
+      },
       { header: "Nominee Mobile Number", key: "nomineeMobile", width: 20 },
       { header: "Nominee Percentage", key: "nomineePercentage", width: 20 },
       { header: "Local City", key: "currCity", width: 20 },
@@ -345,6 +361,7 @@ export class ReportService {
         linkText: "Discharge Book",
       },
       { type: "OTHER", header: "OTHERS DOC", linkText: "Others" },
+      { type: "FORM", header: "FORMS DOC", linkText: "Forms" },
     ];
 
     const documentColumns = excelDocMappings.map((dt) => ({
@@ -379,8 +396,8 @@ export class ReportService {
         fhName: emp.fatherName || "",
         motherName: "",
         status: emp.status || "",
-        dob: emp.dateOfBirth ? emp.dateOfBirth.toISOString().split("T")[0] : "",
-        doj: emp.joiningDate ? emp.joiningDate.toISOString().split("T")[0] : "",
+        dob: getExcelSafeDate(emp.dateOfBirth),
+        doj: getExcelSafeDate(emp.joiningDate),
         gender: emp.gender || "",
         mobile: emp.mobile || "",
         jobType: "",
@@ -421,7 +438,7 @@ export class ReportService {
         // Exact Appended Columns After Error
         nomineeName: emp.nomineeName || "",
         nomineeRelation: emp.nomineeRelation || "",
-        nomineeDob: "",
+        nomineeDob: "", // Still gracefully handled as an empty string without throwing an error
         nomineeMobile: emp.nomineeMobile || "",
         nomineePercentage: 100, // Hardcoded requirement
         currCity: emp.currentCity || "",

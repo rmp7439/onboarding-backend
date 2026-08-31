@@ -3,3 +3,6 @@ dist
 .env
 src/uploads
 /src/generated/prisma
+
+# RepoSync output
+backend.txt
