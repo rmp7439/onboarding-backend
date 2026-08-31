@@ -40,7 +40,7 @@ export class UploadService {
 
     if (oldFilename && oldFilename !== storagePath) {
       StorageService.delete(oldFilename).catch((err) =>
-        logger.error(`Failed to delete old selfie: ${oldFilename}`, err)
+        logger.error(`Failed to delete old selfie: ${oldFilename}`, err),
       );
     }
 
@@ -51,6 +51,7 @@ export class UploadService {
     employeeId: string,
     type: DocumentType,
     file: Express.Multer.File,
+    slotId?: string,
   ): Promise<Document> {
     const employee = await prisma.employee.findUnique({
       where: { id: employeeId },
@@ -70,17 +71,22 @@ export class UploadService {
     };
 
     const suffix = docTypeMap[type] || type.toString();
-    const firstName = employee.firstName.trim().toUpperCase().replace(/\s+/g, "_");
+    const firstName = employee.firstName
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, "_");
     const lastName = employee.surname.trim().toUpperCase().replace(/\s+/g, "_");
-    
+
     const timestamp = Date.now();
     const randomStr = Math.random().toString(36).substring(2, 8);
-    const targetFilename = `${firstName}_${lastName}_${suffix}_${timestamp}_${randomStr}.pdf`;
+    const slotStr = slotId ? `_${slotId.toUpperCase()}` : "";
+    const targetFilename = `${firstName}_${lastName}_${suffix}${slotStr}_${timestamp}_${randomStr}.pdf`;
 
-    const processedMetadata = await DocumentProcessorService.generateStandardizedPdf(
-      file.buffer,
-      file.mimetype,
-    );
+    const processedMetadata =
+      await DocumentProcessorService.generateStandardizedPdf(
+        file.buffer,
+        file.mimetype,
+      );
 
     const storagePath = `employees/${employeeId}/documents/${targetFilename}`;
 

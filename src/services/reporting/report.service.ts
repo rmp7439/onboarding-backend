@@ -360,21 +360,89 @@ export class ReportService {
         header: "DISCHARGE BOOK DOC",
         linkText: "Discharge Book",
       },
-      { type: "OTHER", header: "OTHERS DOC", linkText: "Others" },
-      { type: "FORM", header: "FORMS DOC", linkText: "Forms" },
+      {
+        type: "OTHER",
+        slotId: "others_1",
+        header: "OTHER 1 DOC",
+        linkText: "Other 1",
+      },
+      {
+        type: "OTHER",
+        slotId: "others_2",
+        header: "OTHER 2 DOC",
+        linkText: "Other 2",
+      },
+      {
+        type: "OTHER",
+        slotId: "others_3",
+        header: "OTHER 3 DOC",
+        linkText: "Other 3",
+      },
+      {
+        type: "FORM",
+        slotId: "form_1",
+        header: "FORM 1 DOC",
+        linkText: "Form 1",
+      },
+      {
+        type: "FORM",
+        slotId: "form_2",
+        header: "FORM 2 DOC",
+        linkText: "Form 2",
+      },
+      {
+        type: "FORM",
+        slotId: "form_3",
+        header: "FORM 3 DOC",
+        linkText: "Form 3",
+      },
     ];
 
     const documentColumns = excelDocMappings.map((dt) => ({
       header: dt.header,
-      key: `doc_${dt.type}`,
+      key: dt.slotId ? `doc_${dt.type}_${dt.slotId}` : `doc_${dt.type}`,
       width: 25,
     }));
 
     worksheet.columns = [...baseColumns, ...dynamicColumns, ...documentColumns];
     worksheet.getRow(1).font = { bold: true };
 
-    const getDocHyperlink = (docs: any[], type: string, label: string) => {
-      const doc = docs.find((d) => d.type === type);
+    const getDocHyperlink = (
+      docs: any[],
+      type: string,
+      label: string,
+      slotId?: string,
+    ) => {
+      const matchedDocs = docs.filter((d) => d.type === type);
+      let doc;
+
+      if (slotId) {
+        doc = matchedDocs.find((d) =>
+          d.originalFilename
+            .toUpperCase()
+            .includes(`_${slotId.toUpperCase()}_`),
+        );
+        if (!doc) {
+          const legacyDocs = matchedDocs.filter(
+            (d) => !/_FORM_[123]_|_OTHERS_[123]_/i.test(d.originalFilename),
+          );
+          legacyDocs.sort(
+            (a, b) =>
+              new Date(a.uploadedAt).getTime() -
+              new Date(b.uploadedAt).getTime(),
+          );
+          const index = slotId.endsWith("1")
+            ? 0
+            : slotId.endsWith("2")
+              ? 1
+              : slotId.endsWith("3")
+                ? 2
+                : -1;
+          doc = legacyDocs[index];
+        }
+      } else {
+        doc = matchedDocs[0];
+      }
 
       if (doc) {
         return {
@@ -388,7 +456,7 @@ export class ReportService {
 
     employees.forEach((emp) => {
       const rowData: any = {
-        // Base Template Mappings
+        // [Existing row assignment layout remains exactly unchanged...]
         empCode: emp.employeeCode || "",
         applicationNo: emp.id || "",
         clientEmpId: "",
@@ -434,13 +502,11 @@ export class ReportService {
         permanentPincode: emp.pinCode || "",
         compId: "",
         error: "",
-
-        // Exact Appended Columns After Error
         nomineeName: emp.nomineeName || "",
         nomineeRelation: emp.nomineeRelation || "",
-        nomineeDob: "", // Still gracefully handled as an empty string without throwing an error
+        nomineeDob: "",
         nomineeMobile: emp.nomineeMobile || "",
-        nomineePercentage: 100, // Hardcoded requirement
+        nomineePercentage: 100,
         currCity: emp.currentCity || "",
         currState: emp.currentState || "",
         permCity: emp.city || "",
@@ -465,10 +531,14 @@ export class ReportService {
 
       // Map document links specifically for Excel
       excelDocMappings.forEach((dt) => {
-        rowData[`doc_${dt.type}`] = getDocHyperlink(
+        const key = dt.slotId
+          ? `doc_${dt.type}_${dt.slotId}`
+          : `doc_${dt.type}`;
+        rowData[key] = getDocHyperlink(
           emp.documents,
           dt.type,
           dt.linkText,
+          dt.slotId,
         );
       });
 

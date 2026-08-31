@@ -18,14 +18,14 @@ export const uploadSelfie = async (req: Request, res: Response, next: NextFuncti
 export const uploadDocument = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const id = String(req.params.id);
-    const { type } = req.body;
+    const { type, slotId } = req.body;
 
     if (!req.file) throw new AppError('Document file is required.', 400);
     if (!type || !Object.values(DocumentType).includes(type as DocumentType)) {
       throw new AppError(`Invalid document type. Allowed types: ${Object.values(DocumentType).join(', ')}`, 400);
     }
 
-    const document = await UploadService.saveDocument(id, type as DocumentType, req.file);
+    const document = await UploadService.saveDocument(id, type as DocumentType, req.file, slotId);
     res.status(201).json({ success: true, data: document });
   } catch (error) {
     next(error);

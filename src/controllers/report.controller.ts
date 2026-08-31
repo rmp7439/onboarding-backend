@@ -113,11 +113,14 @@ export const getReportEmployeeDetail = async (
   }
 };
 
-export const downloadReportDocument = async (req: Request, res: Response): Promise<void> => {
+export const downloadReportDocument = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
   try {
     const anchorDoc = await prisma.document.findUnique({
       where: { id: String(req.params.docId) },
-      include: { employee: true }
+      include: { employee: true },
     });
 
     if (!anchorDoc) {
@@ -125,16 +128,25 @@ export const downloadReportDocument = async (req: Request, res: Response): Promi
       return;
     }
 
+    let whereClause: any = {
+      employeeId: anchorDoc.employeeId,
+      type: anchorDoc.type,
+    };
+
+    // Prevent multi-document merge for FORM and OTHER so they download natively in isolation
+    if (anchorDoc.type === "FORM" || anchorDoc.type === "OTHER") {
+      whereClause.id = anchorDoc.id;
+    }
+
     const allDocs = await prisma.document.findMany({
-      where: { 
-        employeeId: anchorDoc.employeeId, 
-        type: anchorDoc.type 
-      },
-      orderBy: { uploadedAt: 'asc' }
+      where: whereClause,
+      orderBy: { uploadedAt: "asc" },
     });
 
     if (allDocs.length === 1) {
-      const signedUrl = await StorageService.getSignedUrl(allDocs[0].storedFilename);
+      const signedUrl = await StorageService.getSignedUrl(
+        allDocs[0].storedFilename,
+      );
       res.redirect(signedUrl);
       return;
     }
@@ -144,17 +156,24 @@ export const downloadReportDocument = async (req: Request, res: Response): Promi
     for (const doc of allDocs) {
       try {
         const signedUrl = await StorageService.getSignedUrl(doc.storedFilename);
-        const response = await axios.get(signedUrl, { responseType: 'arraybuffer' });
-        
+        const response = await axios.get(signedUrl, {
+          responseType: "arraybuffer",
+        });
+
         const pdfToMerge = await PDFDocument.load(response.data);
-        const copiedPages = await mergedPdf.copyPages(pdfToMerge, pdfToMerge.getPageIndices());
-        
+        const copiedPages = await mergedPdf.copyPages(
+          pdfToMerge,
+          pdfToMerge.getPageIndices(),
+        );
+
         copiedPages.forEach((page) => {
           mergedPdf.addPage(page);
         });
       } catch (err) {
         console.error(`[ERROR] Failed to process document ID ${doc.id}:`, err);
-        res.status(500).send("Corrupted source document encountered. Cannot generate PDF.");
+        res
+          .status(500)
+          .send("Corrupted source document encountered. Cannot generate PDF.");
         return;
       }
     }
@@ -162,13 +181,17 @@ export const downloadReportDocument = async (req: Request, res: Response): Promi
     const mergedPdfBytes = await mergedPdf.save();
     const pdfBuffer = Buffer.from(mergedPdfBytes);
 
-    const safeName = `${anchorDoc.employee.firstName} ${anchorDoc.employee.surname}`.trim().toUpperCase().replace(/\s+/g, '_');
-    const safeType = anchorDoc.type.toUpperCase().replace(/\s+/g, '_');
+    const safeName =
+      `${anchorDoc.employee.firstName} ${anchorDoc.employee.surname}`
+        .trim()
+        .toUpperCase()
+        .replace(/\s+/g, "_");
+    const safeType = anchorDoc.type.toUpperCase().replace(/\s+/g, "_");
     const filename = `${safeName}_${safeType}.pdf`;
 
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
-    res.setHeader('Content-Length', pdfBuffer.length.toString());
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="${filename}"`);
+    res.setHeader("Content-Length", pdfBuffer.length.toString());
     res.send(pdfBuffer);
   } catch (error: any) {
     res.status(500).send("Failed to generate document link.");
@@ -193,6 +216,8 @@ export const downloadBulkPdf = async (
 
     res.send(buffer);
   } catch (error: any) {
-    res.status(500).json({ success: false, error: "Failed to generate Bulk PDF report." });
+    res
+      .status(500)
+      .json({ success: false, error: "Failed to generate Bulk PDF report." });
   }
 };
