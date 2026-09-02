@@ -9,6 +9,7 @@ import downloadRouter from './download.route';
 import adminRouter from './admin.route';
 import activityLogRouter from './activity-log.route';
 import bankRouter from './bank.route';
+import notificationRouter from './notification.route';
 
 // 1. Import the new modules
 import userRouter from './user.route';
@@ -30,5 +31,6 @@ router.use(unitRouter);
 router.use(adminRouter);
 router.use(activityLogRouter);
 router.use(bankRouter);
+router.use(notificationRouter);
 
 export default router;

@@ -4,7 +4,9 @@ import {
   ActivityLogService,
   ActorContext,
 } from "../logging/activity-log.service";
-import { StorageService } from '../storage/storage.service';
+import { StorageService } from "../storage/storage.service";
+import { EmailService } from "../email/email.service";
+import { PushService } from "../notifications/push.service";
 
 type EmployeeWithRejectReason = Employee & {
   rejectReason?: string | null;
@@ -13,7 +15,7 @@ type EmployeeWithRejectReason = Employee & {
 export class EmployeeService {
   static async registerEmployee(
     data: Prisma.EmployeeCreateInput,
-    createdByUserId?: string
+    createdByUserId?: string,
   ): Promise<Employee> {
     const orConditions: any[] = [
       { mobile: data.mobile },
@@ -58,61 +60,71 @@ export class EmployeeService {
     const dateOfBirth = new Date(data.dateOfBirth);
     const joiningDate = new Date(data.joiningDate);
 
-    return prisma.employee.create({
+    const newEmployee = await prisma.employee.create({
       data: {
         ...data,
-        createdBy: createdByUserId ? { connect: { id: createdByUserId } } : undefined,
+        createdBy: createdByUserId
+          ? { connect: { id: createdByUserId } }
+          : undefined,
         dateOfBirth,
         joiningDate,
         status: EmployeeStatus.PENDING,
         employeeCode: null,
       },
     });
+
+    // Trigger Admin Notification Email
+    EmailService.sendAdminNotification(
+      "New Onboarding Application Received",
+      `You have received an application of ${newEmployee.firstName} ${newEmployee.surname} from ${newEmployee.unit} for your approval.`
+    ).catch(e => console.error("Email notification failed:", e));
+
+    return newEmployee;
   }
 
   static async deleteEmployee(id: string, actor: ActorContext): Promise<void> {
-  const employee = await prisma.employee.findUnique({
-    where: { id },
-    include: { documents: true },
-  });
+    const employee = await prisma.employee.findUnique({
+      where: { id },
+      include: { documents: true },
+    });
 
-  if (!employee) throw new Error("Employee not found.");
+    if (!employee) throw new Error("Employee not found.");
 
-  // Gather file paths to delete from cloud/local storage
-  const filePaths: string[] = [];
-  if (employee.selfieFilename) filePaths.push(employee.selfieFilename);
-  employee.documents.forEach((doc) => {
-    if (doc.storedFilename) filePaths.push(doc.storedFilename);
-  });
+    // Gather file paths to delete from cloud/local storage
+    const filePaths: string[] = [];
+    if (employee.selfieFilename) filePaths.push(employee.selfieFilename);
+    employee.documents.forEach((doc) => {
+      if (doc.storedFilename) filePaths.push(doc.storedFilename);
+    });
 
-  // Execute database removal inside a transaction
-  await prisma.$transaction(async (tx) => {
-    await tx.employee.delete({ where: { id } });
-  });
+    // Execute database removal inside a transaction
+    await prisma.$transaction(async (tx) => {
+      await tx.employee.delete({ where: { id } });
+    });
 
-  // Cleanup physical files
-  if (filePaths.length > 0) {
-    for (const path of filePaths) {
-      try {
-        await StorageService.delete(path);
-      } catch (e) {
-        console.error(`Storage cleanup failed for ${path}`, e);
+    // Cleanup physical files
+    if (filePaths.length > 0) {
+      for (const path of filePaths) {
+        try {
+          await StorageService.delete(path);
+        } catch (e) {
+          console.error(`Storage cleanup failed for ${path}`, e);
+        }
       }
     }
-  }
 
-  // Permanent Audit Log
-  await ActivityLogService.logAction({
-    action: "EMPLOYEE_DELETED",
-    actor,
-    target: {
-      id: employee.id,
-      name: `${employee.firstName} ${employee.surname}`,
-      type: "EMPLOYEE",
-    },
-    changes: [{ field: "status", old: employee.status, new: "DELETED" }],
-  });
-}
+    // Permanent Audit Log
+    await ActivityLogService.logAction({
+      action: "EMPLOYEE_DELETED",
+      actor,
+      target: {
+        id: employee.id,
+        name: `${employee.firstName} ${employee.surname}`,
+        type: "EMPLOYEE",
+      },
+      changes: [{ field: "status", old: employee.status, new: "DELETED" }],
+    });
+  }
 
   static async getMyUnitEmployees(userId: string) {
     const user = await prisma.user.findUnique({
@@ -286,10 +298,32 @@ export class EmployeeService {
     rejectReason: string | null = null,
   ): Promise<Employee> {
     await this.getEmployeeById(id);
-    return prisma.employee.update({
+    
+    const updatedEmployee = await prisma.employee.update({
       where: { id },
       data: { status, rejectReason },
     });
+
+    // Trigger Push Notification for App Owner
+    if (updatedEmployee.createdByUserId && (status === "APPROVED" || status === "REJECTED")) {
+      const title = status === "APPROVED" ? "Application Approved" : "Application Rejected";
+      let body = `Your onboarding application for ${updatedEmployee.firstName} ${updatedEmployee.surname} has been ${status.toLowerCase()}.`;
+      
+      if (status === "REJECTED" && rejectReason) {
+        body += ` Reason: ${rejectReason}`;
+      }
+
+      PushService.sendNotification(
+        updatedEmployee.createdByUserId,
+        title,
+        body,
+        { type: `APPLICATION_${status}`, employeeId: id },
+        `APPLICATION_${status}`,
+        id
+      ).catch(e => console.error("Push notification failed:", e));
+    }
+
+    return updatedEmployee;
   }
 
   static async updateEmployeeCode(
@@ -300,9 +334,29 @@ export class EmployeeService {
     const codeExists = await prisma.employee.findUnique({
       where: { employeeCode },
     });
-    if (codeExists && codeExists.id !== id)
+    
+    if (codeExists && codeExists.id !== id) {
       throw new Error("Employee code is already in use by another employee.");
-    return prisma.employee.update({ where: { id }, data: { employeeCode } });
+    }
+      
+    const updatedEmployee = await prisma.employee.update({ 
+      where: { id }, 
+      data: { employeeCode } 
+    });
+
+    // Trigger Push Notification for App Owner
+    if (updatedEmployee.createdByUserId) {
+      PushService.sendNotification(
+        updatedEmployee.createdByUserId,
+        "Employee Code Assigned",
+        `Employee code ${employeeCode} has been assigned to ${updatedEmployee.firstName} ${updatedEmployee.surname}.`,
+        { type: "EMPLOYEE_CODE_ASSIGNED", employeeId: id },
+        "EMPLOYEE_CODE_ASSIGNED",
+        id
+      ).catch(e => console.error("Push notification failed:", e));
+    }
+
+    return updatedEmployee;
   }
 
   static async adminUpdateEmployee(
