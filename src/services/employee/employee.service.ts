@@ -18,36 +18,30 @@ export class EmployeeService {
     createdByUserId?: string,
   ): Promise<Employee> {
     
-    // FIX: Sanitize and strictly enforce non-blank Aadhaar
-    data.aadhaar = typeof data.aadhaar === 'string' ? data.aadhaar.trim() : "";
-    if (!data.aadhaar) {
-      throw new Error("Aadhaar number is required.");
-    }
-
-    // FIX: Sanitize PAN so empty string becomes null
-    if (typeof data.pan === 'string') {
-      data.pan = data.pan.trim() || null;
-    }
+    // Normalize empty/whitespace strings to null
+    data.aadhaar = typeof data.aadhaar === 'string' && data.aadhaar.trim() !== '' ? data.aadhaar.trim() : null;
+    data.pan = typeof data.pan === 'string' && data.pan.trim() !== '' ? data.pan.trim() : null;
 
     const orConditions: any[] = [
-      { mobile: data.mobile },
-      { aadhaar: data.aadhaar },
+      { mobile: data.mobile }
     ];
+
+    if (data.aadhaar) {
+      orConditions.push({ aadhaar: data.aadhaar });
+    }
 
     if (data.pan) {
       orConditions.push({ pan: data.pan });
     }
 
     const existingEmployee = await prisma.employee.findFirst({
-      where: {
-        OR: orConditions,
-      },
+      where: { OR: orConditions },
     });
 
     if (existingEmployee) {
       if (existingEmployee.mobile === data.mobile)
         throw new Error("Mobile number already registered.");
-      if (existingEmployee.aadhaar === data.aadhaar)
+      if (data.aadhaar && existingEmployee.aadhaar === data.aadhaar)
         throw new Error("Aadhaar already registered.");
       if (data.pan && existingEmployee.pan === data.pan)
         throw new Error("PAN already registered.");
@@ -184,28 +178,27 @@ export class EmployeeService {
     });
   }
 
-  static async updateEmployee(
+  static async updateEmployee( // (Apply the exact same logic inside adminUpdateEmployee)
     id: string,
     data: Prisma.EmployeeUpdateInput,
   ): Promise<Employee> {
     const employee = await this.getEmployeeById(id);
 
-    // FIX: Sanitize and enforce Aadhaar
+    // Normalize empty/whitespace strings to null
     if (data.aadhaar !== undefined) {
-      data.aadhaar = typeof data.aadhaar === 'string' ? data.aadhaar.trim() : "";
-      if (!data.aadhaar) throw new Error("Aadhaar number is required.");
+      data.aadhaar = typeof data.aadhaar === 'string' && data.aadhaar.trim() !== '' ? data.aadhaar.trim() : null;
     }
-
-    // FIX: Sanitize PAN to null if blank
-    if (data.pan !== undefined && typeof data.pan === 'string') {
-      data.pan = data.pan.trim() || null;
+    if (data.pan !== undefined) {
+      data.pan = typeof data.pan === 'string' && data.pan.trim() !== '' ? data.pan.trim() : null;
     }
 
     const orConditions = [];
     if (data.mobile && data.mobile !== employee.mobile)
       orConditions.push({ mobile: data.mobile as string });
+    
     if (data.aadhaar && data.aadhaar !== employee.aadhaar)
       orConditions.push({ aadhaar: data.aadhaar as string });
+      
     if (data.pan && data.pan !== employee.pan)
       orConditions.push({ pan: data.pan as string });
 
@@ -213,6 +206,7 @@ export class EmployeeService {
       const existing = await prisma.employee.findFirst({
         where: { OR: orConditions },
       });
+
       if (existing) {
         if (data.mobile && existing.mobile === data.mobile)
           throw new Error("Mobile number already registered.");
@@ -389,22 +383,21 @@ export class EmployeeService {
   ): Promise<Employee> {
     const employee = await this.getEmployeeById(id);
 
-    // FIX: Sanitize and enforce Aadhaar
+    // Normalize empty/whitespace strings to null
     if (data.aadhaar !== undefined) {
-      data.aadhaar = typeof data.aadhaar === 'string' ? data.aadhaar.trim() : "";
-      if (!data.aadhaar) throw new Error("Aadhaar number is required.");
+      data.aadhaar = typeof data.aadhaar === 'string' && data.aadhaar.trim() !== '' ? data.aadhaar.trim() : null;
     }
-
-    // FIX: Sanitize PAN to null if blank
-    if (data.pan !== undefined && typeof data.pan === 'string') {
-      data.pan = data.pan.trim() || null;
+    if (data.pan !== undefined) {
+      data.pan = typeof data.pan === 'string' && data.pan.trim() !== '' ? data.pan.trim() : null;
     }
 
     const orConditions = [];
     if (data.mobile && data.mobile !== employee.mobile)
       orConditions.push({ mobile: data.mobile as string });
+    
     if (data.aadhaar && data.aadhaar !== employee.aadhaar)
       orConditions.push({ aadhaar: data.aadhaar as string });
+      
     if (data.pan && data.pan !== employee.pan)
       orConditions.push({ pan: data.pan as string });
 

@@ -68,7 +68,7 @@ model Employee {
   dateOfBirth            DateTime
   joiningDate            DateTime
   mobile                 String           @unique
-  aadhaar                String           @unique
+  aadhaar                String?           @unique
   pan                    String?          @unique
   uan                    String?
   esic                   String?

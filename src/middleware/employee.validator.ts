@@ -7,7 +7,7 @@ export const validateRegistration = async (req: Request, res: Response, next: Ne
     const baseRequiredFields = [
       'unit', 
       'firstName', 'surname', 'fatherName', 
-      'bloodGroup', 'aadhaar', // <-- ADDED 'aadhaar'
+      'bloodGroup',
       'dateOfBirth', 'joiningDate', 'mobile', 
       'permanentAddress', 'currentAddress', 'city', 'state', 'pinCode', 
       'permanentPoliceStation', 'currentCity', 'currentState', 'currentPinCode', 
@@ -110,7 +110,7 @@ export const validateEmployeeUpdate = async (req: Request, res: Response, next: 
     const baseRequiredFields = [
       'unit', 
       'firstName', 'surname', 'fatherName', 
-      'bloodGroup', 'aadhaar', // <-- ADDED 'aadhaar'
+      'bloodGroup',
       'dateOfBirth', 'joiningDate', 'mobile', 
       'permanentAddress', 'currentAddress', 'city', 'state', 'pinCode',
       'permanentPoliceStation', 'currentCity', 'currentState', 'currentPinCode', 
