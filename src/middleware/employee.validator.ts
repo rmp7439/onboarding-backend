@@ -7,7 +7,7 @@ export const validateRegistration = async (req: Request, res: Response, next: Ne
     const baseRequiredFields = [
       'unit', 
       'firstName', 'surname', 'fatherName', 
-      'bloodGroup', // <-- Restored missing mandatory enum field
+      'bloodGroup', 'aadhaar', // <-- ADDED 'aadhaar'
       'dateOfBirth', 'joiningDate', 'mobile', 
       'permanentAddress', 'currentAddress', 'city', 'state', 'pinCode', 
       'permanentPoliceStation', 'currentCity', 'currentState', 'currentPinCode', 
@@ -110,9 +110,9 @@ export const validateEmployeeUpdate = async (req: Request, res: Response, next: 
     const baseRequiredFields = [
       'unit', 
       'firstName', 'surname', 'fatherName', 
-      'bloodGroup',
+      'bloodGroup', 'aadhaar', // <-- ADDED 'aadhaar'
       'dateOfBirth', 'joiningDate', 'mobile', 
-      'permanentAddress', 'currentAddress', 'city', 'state', 'pinCode', 
+      'permanentAddress', 'currentAddress', 'city', 'state', 'pinCode',
       'permanentPoliceStation', 'currentCity', 'currentState', 'currentPinCode', 
       'emergencyName', 'emergencyRelation', 'emergencyPhone'
     ];

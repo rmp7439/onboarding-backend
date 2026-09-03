@@ -17,6 +17,18 @@ export class EmployeeService {
     data: Prisma.EmployeeCreateInput,
     createdByUserId?: string,
   ): Promise<Employee> {
+    
+    // FIX: Sanitize and strictly enforce non-blank Aadhaar
+    data.aadhaar = typeof data.aadhaar === 'string' ? data.aadhaar.trim() : "";
+    if (!data.aadhaar) {
+      throw new Error("Aadhaar number is required.");
+    }
+
+    // FIX: Sanitize PAN so empty string becomes null
+    if (typeof data.pan === 'string') {
+      data.pan = data.pan.trim() || null;
+    }
+
     const orConditions: any[] = [
       { mobile: data.mobile },
       { aadhaar: data.aadhaar },
@@ -178,6 +190,17 @@ export class EmployeeService {
   ): Promise<Employee> {
     const employee = await this.getEmployeeById(id);
 
+    // FIX: Sanitize and enforce Aadhaar
+    if (data.aadhaar !== undefined) {
+      data.aadhaar = typeof data.aadhaar === 'string' ? data.aadhaar.trim() : "";
+      if (!data.aadhaar) throw new Error("Aadhaar number is required.");
+    }
+
+    // FIX: Sanitize PAN to null if blank
+    if (data.pan !== undefined && typeof data.pan === 'string') {
+      data.pan = data.pan.trim() || null;
+    }
+
     const orConditions = [];
     if (data.mobile && data.mobile !== employee.mobile)
       orConditions.push({ mobile: data.mobile as string });
@@ -191,11 +214,11 @@ export class EmployeeService {
         where: { OR: orConditions },
       });
       if (existing) {
-        if (existing.mobile === data.mobile)
+        if (data.mobile && existing.mobile === data.mobile)
           throw new Error("Mobile number already registered.");
-        if (existing.aadhaar === data.aadhaar)
+        if (data.aadhaar && existing.aadhaar === data.aadhaar)
           throw new Error("Aadhaar already registered.");
-        if (existing.pan === data.pan)
+        if (data.pan && existing.pan === data.pan)
           throw new Error("PAN already registered.");
       }
     }
@@ -366,6 +389,17 @@ export class EmployeeService {
   ): Promise<Employee> {
     const employee = await this.getEmployeeById(id);
 
+    // FIX: Sanitize and enforce Aadhaar
+    if (data.aadhaar !== undefined) {
+      data.aadhaar = typeof data.aadhaar === 'string' ? data.aadhaar.trim() : "";
+      if (!data.aadhaar) throw new Error("Aadhaar number is required.");
+    }
+
+    // FIX: Sanitize PAN to null if blank
+    if (data.pan !== undefined && typeof data.pan === 'string') {
+      data.pan = data.pan.trim() || null;
+    }
+
     const orConditions = [];
     if (data.mobile && data.mobile !== employee.mobile)
       orConditions.push({ mobile: data.mobile as string });
@@ -380,11 +414,11 @@ export class EmployeeService {
       });
 
       if (existing) {
-        if (existing.mobile === data.mobile)
+        if (data.mobile && existing.mobile === data.mobile)
           throw new Error("Mobile number already registered.");
-        if (existing.aadhaar === data.aadhaar)
+        if (data.aadhaar && existing.aadhaar === data.aadhaar)
           throw new Error("Aadhaar already registered.");
-        if (existing.pan === data.pan)
+        if (data.pan && existing.pan === data.pan)
           throw new Error("PAN already registered.");
       }
     }
