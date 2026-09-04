@@ -1,15 +1,14 @@
 import { prisma } from '../../config/prisma';
 import { logger } from '../../utils/logger';
 
-// Use require for the runtime import to resolve ts(1479)
-// Removed the ESM type import to resolve ts(1541)
 const { Expo } = require('expo-server-sdk');
-
 const expo = new Expo();
 
 export class PushService {
   static async sendNotification(userId: string, title: string, body: string, data: any, type: string, employeeId?: string) {
     try {
+      logger.info(`Preparing push notification for user ${userId} (Type: ${type})`);
+
       const notification = await prisma.notification.create({
         data: { userId, employeeId, type, title, body, data: data || {} }
       });
@@ -18,11 +17,14 @@ export class PushService {
         where: { userId, active: true }
       });
 
-      if (!tokens.length) return;
+      logger.info(`Push target user ${userId} has ${tokens.length} active token(s)`);
 
-      // Omit the explicit ExpoPushMessage type to bypass the ESM import error
+      if (!tokens.length) {
+        logger.info(`Skipping push notification: no active tokens for user ${userId}`);
+        return;
+      }
+
       const messages: any[] = [];
-      
       for (const pushToken of tokens) {
         if (!Expo.isExpoPushToken(pushToken.token)) {
           await prisma.userPushToken.update({ where: { id: pushToken.id }, data: { active: false } });
@@ -38,22 +40,29 @@ export class PushService {
         });
       }
 
+      logger.info(`Dispatching ${messages.length} push notification(s) via Expo`);
+
       const chunks = expo.chunkPushNotifications(messages);
       for (const chunk of chunks) {
         try {
           const ticketChunk = await expo.sendPushNotificationsAsync(chunk);
+          logger.info(`Expo push response received. Processed ${ticketChunk.length} tickets.`);
+          
           ticketChunk.forEach(async (ticket: any, index: number) => {
-            if (ticket.status === 'error' && ticket.details?.error === 'DeviceNotRegistered') {
-               const badToken = chunk[index].to as string;
-               await prisma.userPushToken.updateMany({ where: { token: badToken }, data: { active: false } });
+            if (ticket.status === 'error') {
+              logger.warn(`Push delivery error: ${ticket.details?.error || ticket.message}`);
+              if (ticket.details?.error === 'DeviceNotRegistered') {
+                const badToken = chunk[index].to as string;
+                await prisma.userPushToken.updateMany({ where: { token: badToken }, data: { active: false } });
+              }
             }
           });
-        } catch (error) {
-          logger.error('Error sending push chunk', error);
+        } catch (error: any) {
+          logger.error(`Error sending push chunk: ${error.message}`);
         }
       }
-    } catch (error) {
-      logger.error('Failed to process push notification', error);
+    } catch (error: any) {
+      logger.error(`Failed to process push notification pipeline: ${error.message}`);
     }
   }
 }

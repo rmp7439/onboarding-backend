@@ -1,12 +1,16 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma';
+import { logger } from '../utils/logger'; // Added
 
 export const registerToken = async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = (req as any).user.id;
     const { token, platform } = req.body;
     
+    logger.info(`Token registration request received for user: ${userId}`);
+
     if (!token) {
+      logger.warn(`Token registration failed: Push token is missing for user ${userId}`);
       res.status(400).json({ success: false, error: 'Push token is required.' });
       return;
     }
@@ -17,8 +21,10 @@ export const registerToken = async (req: Request, res: Response): Promise<void> 
       create: { userId, token, platform }
     });
     
+    logger.info(`Push token successfully stored/updated for user: ${userId}`);
     res.status(200).json({ success: true });
   } catch (err: any) {
+    logger.error(`Token registration failed for user ${(req as any)?.user?.id}: ${err.message}`);
     res.status(500).json({ success: false, error: err.message });
   }
 };
