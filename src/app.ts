@@ -9,6 +9,10 @@ import { env } from './config/env';
 
 const app: Application = express();
 
+// Enable trust proxy BEFORE initializing express-rate-limit
+// Render sits behind a reverse proxy; setting this to 1 trusts the immediate upstream proxy
+app.set('trust proxy', 1);
+
 app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" }
 }));
