@@ -2,8 +2,9 @@ name: Daily Pending Applications Reminder
 
 on:
   schedule:
-    - cron: '30 5 * * *' # 05:30 UTC = 11:00 AM IST
-  workflow_dispatch: # Allows manual execution for testing
+    - cron: '0 11 * * *'
+      timezone: 'Asia/Kolkata'
+  workflow_dispatch:
 
 jobs:
   send-reminder:
