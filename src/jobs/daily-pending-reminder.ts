@@ -36,6 +36,20 @@ async function runDailyReminder(): Promise<void> {
       },
     });
 
+    const utcStr = now.toISOString();
+    const istStr = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false
+    }).format(now).replace(", ", " ");
+
+    logger.info(`Daily reminder execution:\nUTC: ${utcStr}\nIST: ${istStr}\nExpected: 11:05 Asia/Kolkata`);
+
     await EmailService.sendAdminNotification(
       "Pending Onboarding Applications — Daily Reminder",
       `There are ${count} onboarding applications pending for approval.\n\nPlease review and take the necessary action.`,

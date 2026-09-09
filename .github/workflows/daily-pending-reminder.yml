@@ -2,8 +2,7 @@ name: Daily Pending Applications Reminder
 
 on:
   schedule:
-    - cron: '0 11 * * *'
-      timezone: 'Asia/Kolkata'
+    - cron: '30 5 * * *'
   workflow_dispatch:
 
 jobs:
