@@ -10,6 +10,7 @@ import adminRouter from './admin.route';
 import activityLogRouter from './activity-log.route';
 import bankRouter from './bank.route';
 import notificationRouter from './notification.route';
+import internalRouter from './internal.route';
 
 // 1. Import the new modules
 import userRouter from './user.route';
@@ -32,5 +33,6 @@ router.use(adminRouter);
 router.use(activityLogRouter);
 router.use(bankRouter);
 router.use(notificationRouter);
+router.use(internalRouter);
 
 export default router;

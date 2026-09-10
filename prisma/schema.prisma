@@ -248,3 +248,15 @@ model Notification {
   @@index([userId])
   @@index([employeeId])
 }
+
+model DailyJobExecution {
+  id            String   @id @default(cuid())
+  jobKey        String
+  executionDate String
+  status        String   // "PENDING", "SENT", or "FAILED"
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([jobKey, executionDate])
+  @@index([jobKey])
+}

@@ -1,8 +1,6 @@
 name: Daily Pending Applications Reminder
 
 on:
-  schedule:
-    - cron: '30 5 * * *'
   workflow_dispatch:
 
 jobs:
