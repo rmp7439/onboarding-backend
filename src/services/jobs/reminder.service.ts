@@ -28,6 +28,7 @@ export class ReminderService {
     // --- STRICT ATOMIC IDEMPOTENCY & CONCURRENCY PROTECTION ---
     let claimSuccess = false;
 
+    // findUnique correctly uses the generated compound selector: jobKey_executionDate
     const executionRecord = await prisma.dailyJobExecution.findUnique({
       where: { jobKey_executionDate: { jobKey, executionDate: istDateStr } }
     });
@@ -38,14 +39,10 @@ export class ReminderService {
         return { success: true, sent: false, reason: "already_sent_today" };
       }
       if (executionRecord.status === "PENDING") {
-        // We explicitly DO NOT implement time-based stale-lock recovery.
-        // Stealing a PENDING lock based on time is unsafe because the original
-        // process may still be running (e.g., slow network) and could send a duplicate.
         logger.info(`Result: SKIPPED_ALREADY_PROCESSING. Execution date: ${istDateStr}`);
         return { success: true, sent: false, reason: "already_processing" };
       }
       if (executionRecord.status === "FAILED") {
-        // Atomic state transition: Only one concurrent request can change FAILED to PENDING
         const updated = await prisma.dailyJobExecution.updateMany({
           where: { id: executionRecord.id, status: "FAILED" },
           data: { status: "PENDING", updatedAt: new Date() }
@@ -59,7 +56,6 @@ export class ReminderService {
         });
         claimSuccess = true;
       } catch (e: any) {
-        // P2002: Unique constraint failed. Another thread created it first.
         if (e.code === "P2002") {
           return { success: true, sent: false, reason: "already_processing_concurrent" };
         }
@@ -94,9 +90,9 @@ export class ReminderService {
         `There are ${count} onboarding applications pending for approval.\n\nPlease review and take the necessary action.`
       );
 
-      // Atomic transition to SENT.
+      // FIX: updateMany requires a flat WhereInput, not the compound unique selector
       await prisma.dailyJobExecution.updateMany({
-        where: { jobKey_executionDate: { jobKey, executionDate: istDateStr }, status: "PENDING" },
+        where: { jobKey, executionDate: istDateStr, status: "PENDING" },
         data: { status: "SENT", updatedAt: new Date() }
       });
 
@@ -106,9 +102,8 @@ export class ReminderService {
       return { success: true, sent: true, count, duration };
 
     } catch (error: any) {
-      // If Resend throws an error, we catch it and mark FAILED, allowing the next cron ping to retry.
       await prisma.dailyJobExecution.updateMany({
-        where: { jobKey_executionDate: { jobKey, executionDate: istDateStr }, status: "PENDING" },
+        where: { jobKey, executionDate: istDateStr, status: "PENDING" },
         data: { status: "FAILED", updatedAt: new Date() }
       });
       logger.error("Failed to execute email delivery for daily reminder", error);
