@@ -25,10 +25,10 @@ export class ReminderService {
     const istDateStr = `${dateMap.year}-${dateMap.month}-${dateMap.day}`;
     const startOfTodayIST = new Date(`${istDateStr}T00:00:00.000+05:30`);
 
-    // --- IDEMPOTENCY & RACE CONDITION PROTECTION ---
+    // --- STRICT ATOMIC IDEMPOTENCY & CONCURRENCY PROTECTION ---
     let claimSuccess = false;
 
-    let executionRecord = await prisma.dailyJobExecution.findUnique({
+    const executionRecord = await prisma.dailyJobExecution.findUnique({
       where: { jobKey_executionDate: { jobKey, executionDate: istDateStr } }
     });
 
@@ -38,23 +38,28 @@ export class ReminderService {
         return { success: true, sent: false, reason: "already_sent_today" };
       }
       if (executionRecord.status === "PENDING") {
+        // We explicitly DO NOT implement time-based stale-lock recovery.
+        // Stealing a PENDING lock based on time is unsafe because the original
+        // process may still be running (e.g., slow network) and could send a duplicate.
         logger.info(`Result: SKIPPED_ALREADY_PROCESSING. Execution date: ${istDateStr}`);
         return { success: true, sent: false, reason: "already_processing" };
       }
       if (executionRecord.status === "FAILED") {
+        // Atomic state transition: Only one concurrent request can change FAILED to PENDING
         const updated = await prisma.dailyJobExecution.updateMany({
           where: { id: executionRecord.id, status: "FAILED" },
-          data: { status: "PENDING" }
+          data: { status: "PENDING", updatedAt: new Date() }
         });
         if (updated.count > 0) claimSuccess = true;
       }
     } else {
       try {
-        executionRecord = await prisma.dailyJobExecution.create({
+        await prisma.dailyJobExecution.create({
           data: { jobKey, executionDate: istDateStr, status: "PENDING" }
         });
         claimSuccess = true;
       } catch (e: any) {
+        // P2002: Unique constraint failed. Another thread created it first.
         if (e.code === "P2002") {
           return { success: true, sent: false, reason: "already_processing_concurrent" };
         }
@@ -63,7 +68,7 @@ export class ReminderService {
     }
 
     if (!claimSuccess) {
-      return { success: true, sent: false, reason: "already_processing_by_another_thread" };
+      return { success: true, sent: false, reason: "lock_claim_failed" };
     }
 
     // --- EXECUTE BUSINESS LOGIC ---
@@ -89,9 +94,10 @@ export class ReminderService {
         `There are ${count} onboarding applications pending for approval.\n\nPlease review and take the necessary action.`
       );
 
-      await prisma.dailyJobExecution.update({
-        where: { jobKey_executionDate: { jobKey, executionDate: istDateStr } },
-        data: { status: "SENT" }
+      // Atomic transition to SENT.
+      await prisma.dailyJobExecution.updateMany({
+        where: { jobKey_executionDate: { jobKey, executionDate: istDateStr }, status: "PENDING" },
+        data: { status: "SENT", updatedAt: new Date() }
       });
 
       const duration = Date.now() - startTime;
@@ -100,10 +106,10 @@ export class ReminderService {
       return { success: true, sent: true, count, duration };
 
     } catch (error: any) {
-      // Mark as FAILED so later retries in the safety window can attempt again
-      await prisma.dailyJobExecution.update({
-        where: { jobKey_executionDate: { jobKey, executionDate: istDateStr } },
-        data: { status: "FAILED" }
+      // If Resend throws an error, we catch it and mark FAILED, allowing the next cron ping to retry.
+      await prisma.dailyJobExecution.updateMany({
+        where: { jobKey_executionDate: { jobKey, executionDate: istDateStr }, status: "PENDING" },
+        data: { status: "FAILED", updatedAt: new Date() }
       });
       logger.error("Failed to execute email delivery for daily reminder", error);
       throw error;
