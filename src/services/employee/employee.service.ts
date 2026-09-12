@@ -7,6 +7,7 @@ import {
 import { StorageService } from "../storage/storage.service";
 import { EmailService } from "../email/email.service";
 import { PushService } from "../notifications/push.service";
+import { logger } from "../../utils/logger";
 
 type EmployeeWithRejectReason = Employee & {
   rejectReason?: string | null;
@@ -18,7 +19,6 @@ export class EmployeeService {
     createdByUserId?: string,
   ): Promise<Employee> {
     
-    // Normalize empty/whitespace strings to null
     data.aadhaar = typeof data.aadhaar === 'string' && data.aadhaar.trim() !== '' ? data.aadhaar.trim() : null;
     data.pan = typeof data.pan === 'string' && data.pan.trim() !== '' ? data.pan.trim() : null;
 
@@ -79,11 +79,11 @@ export class EmployeeService {
       },
     });
 
-    // Trigger Admin Notification Email
+    // Trigger Admin Notification Email (non-blocking)
     EmailService.sendAdminNotification(
       "New Onboarding Application Received",
       `You have received an application of ${newEmployee.firstName} ${newEmployee.surname} from ${newEmployee.unit} for your approval.`
-    ).catch(e => console.error("Email notification failed:", e));
+    ).catch((e: any) => logger.error("Registration admin email notification failed:", e?.message || e));
 
     return newEmployee;
   }
@@ -96,19 +96,16 @@ export class EmployeeService {
 
     if (!employee) throw new Error("Employee not found.");
 
-    // Gather file paths to delete from cloud/local storage
     const filePaths: string[] = [];
     if (employee.selfieFilename) filePaths.push(employee.selfieFilename);
     employee.documents.forEach((doc) => {
       if (doc.storedFilename) filePaths.push(doc.storedFilename);
     });
 
-    // Execute database removal inside a transaction
     await prisma.$transaction(async (tx) => {
       await tx.employee.delete({ where: { id } });
     });
 
-    // Cleanup physical files
     if (filePaths.length > 0) {
       for (const path of filePaths) {
         try {
@@ -119,7 +116,6 @@ export class EmployeeService {
       }
     }
 
-    // Permanent Audit Log
     await ActivityLogService.logAction({
       action: "EMPLOYEE_DELETED",
       actor,
@@ -154,7 +150,7 @@ export class EmployeeService {
         status: true,
         uploadedAt: true,
         updatedAt: true,
-        joiningDate: true, // Appended field for Application Filtering
+        joiningDate: true,
       },
     });
   }
@@ -178,13 +174,12 @@ export class EmployeeService {
     });
   }
 
-  static async updateEmployee( // (Apply the exact same logic inside adminUpdateEmployee)
+  static async updateEmployee(
     id: string,
     data: Prisma.EmployeeUpdateInput,
   ): Promise<Employee> {
     const employee = await this.getEmployeeById(id);
 
-    // Normalize empty/whitespace strings to null
     if (data.aadhaar !== undefined) {
       data.aadhaar = typeof data.aadhaar === 'string' && data.aadhaar.trim() !== '' ? data.aadhaar.trim() : null;
     }
@@ -321,7 +316,6 @@ export class EmployeeService {
       data: { status, rejectReason },
     });
 
-    // Trigger Push Notification for App Owner
     if (updatedEmployee.createdByUserId && (status === "APPROVED" || status === "REJECTED")) {
       const title = status === "APPROVED" ? "Application Approved" : "Application Rejected";
       let body = `Your onboarding application for ${updatedEmployee.firstName} ${updatedEmployee.surname} has been ${status.toLowerCase()}.`;
@@ -361,7 +355,6 @@ export class EmployeeService {
       data: { employeeCode } 
     });
 
-    // Trigger Push Notification for App Owner
     if (updatedEmployee.createdByUserId) {
       PushService.sendNotification(
         updatedEmployee.createdByUserId,
@@ -383,7 +376,6 @@ export class EmployeeService {
   ): Promise<Employee> {
     const employee = await this.getEmployeeById(id);
 
-    // Normalize empty/whitespace strings to null
     if (data.aadhaar !== undefined) {
       data.aadhaar = typeof data.aadhaar === 'string' && data.aadhaar.trim() !== '' ? data.aadhaar.trim() : null;
     }

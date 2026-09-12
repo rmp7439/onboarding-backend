@@ -3,7 +3,14 @@ import { EmailService } from "../email/email.service";
 import { logger } from "../../utils/logger";
 
 export class ReminderService {
-  static async runDailyPendingReminder(): Promise<{ success: boolean; sent: boolean; reason?: string; count?: number; duration?: number }> {
+  static async runDailyPendingReminder(): Promise<{
+    success: boolean;
+    sent: boolean;
+    reason?: string;
+    count?: number;
+    emailId?: string;
+    duration?: number;
+  }> {
     const startTime = Date.now();
     const now = new Date();
     const jobKey = "DAILY_PENDING_REMINDER";
@@ -28,9 +35,8 @@ export class ReminderService {
     // --- STRICT ATOMIC IDEMPOTENCY & CONCURRENCY PROTECTION ---
     let claimSuccess = false;
 
-    // findUnique correctly uses the generated compound selector: jobKey_executionDate
     const executionRecord = await prisma.dailyJobExecution.findUnique({
-      where: { jobKey_executionDate: { jobKey, executionDate: istDateStr } }
+      where: { jobKey_executionDate: { jobKey, executionDate: istDateStr } },
     });
 
     if (executionRecord) {
@@ -45,14 +51,14 @@ export class ReminderService {
       if (executionRecord.status === "FAILED") {
         const updated = await prisma.dailyJobExecution.updateMany({
           where: { id: executionRecord.id, status: "FAILED" },
-          data: { status: "PENDING", updatedAt: new Date() }
+          data: { status: "PENDING", updatedAt: new Date() },
         });
         if (updated.count > 0) claimSuccess = true;
       }
     } else {
       try {
         await prisma.dailyJobExecution.create({
-          data: { jobKey, executionDate: istDateStr, status: "PENDING" }
+          data: { jobKey, executionDate: istDateStr, status: "PENDING" },
         });
         claimSuccess = true;
       } catch (e: any) {
@@ -79,32 +85,47 @@ export class ReminderService {
       const utcStr = now.toISOString();
       const istStr = new Intl.DateTimeFormat("en-CA", {
         timeZone: "Asia/Kolkata",
-        year: "numeric", month: "2-digit", day: "2-digit",
-        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
-      }).format(now).replace(", ", " ");
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      })
+        .format(now)
+        .replace(", ", " ");
 
-      logger.info(`Daily reminder trigger received.\nUTC: ${utcStr}\nIST: ${istStr}\nExecution date: ${istDateStr}`);
+      logger.info(
+        `Daily reminder trigger received.\nUTC: ${utcStr}\nIST: ${istStr}\nExecution date: ${istDateStr}`
+      );
 
-      await EmailService.sendAdminNotification(
+      const emailResult = await EmailService.sendAdminNotification(
         "Pending Onboarding Applications — Daily Reminder",
         `There are ${count} onboarding applications pending for approval.\n\nPlease review and take the necessary action.`
       );
 
-      // FIX: updateMany requires a flat WhereInput, not the compound unique selector
       await prisma.dailyJobExecution.updateMany({
         where: { jobKey, executionDate: istDateStr, status: "PENDING" },
-        data: { status: "SENT", updatedAt: new Date() }
+        data: { status: "SENT", updatedAt: new Date() },
       });
 
       const duration = Date.now() - startTime;
-      logger.info(`Result: SENT\nPending applications: ${count}\nDuration: ${duration}ms`);
+      logger.info(
+        `Result: SENT\nPending applications: ${count}\nEmail ID: ${emailResult.id}\nDuration: ${duration}ms`
+      );
 
-      return { success: true, sent: true, count, duration };
-
+      return {
+        success: true,
+        sent: true,
+        count,
+        emailId: emailResult.id,
+        duration,
+      };
     } catch (error: any) {
       await prisma.dailyJobExecution.updateMany({
         where: { jobKey, executionDate: istDateStr, status: "PENDING" },
-        data: { status: "FAILED", updatedAt: new Date() }
+        data: { status: "FAILED", updatedAt: new Date() },
       });
       logger.error("Failed to execute email delivery for daily reminder", error);
       throw error;
