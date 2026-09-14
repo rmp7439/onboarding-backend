@@ -10,9 +10,6 @@ import adminRouter from './admin.route';
 import activityLogRouter from './activity-log.route';
 import bankRouter from './bank.route';
 import notificationRouter from './notification.route';
-import internalRouter from './internal.route';
-
-// 1. Import the new modules
 import userRouter from './user.route';
 import unitRouter from './unit.route';
 
@@ -25,14 +22,11 @@ router.use(dashboardRouter);
 router.use(authRouter);
 router.use(reportRouter);
 router.use(downloadRouter);
-
-// 2. Register the new modules mirroring the existing pattern
 router.use(userRouter);
 router.use(unitRouter);
 router.use(adminRouter);
 router.use(activityLogRouter);
 router.use(bankRouter);
 router.use(notificationRouter);
-router.use(internalRouter);
 
 export default router;

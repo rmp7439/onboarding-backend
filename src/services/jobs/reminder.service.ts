@@ -15,7 +15,6 @@ export class ReminderService {
     const now = new Date();
     const jobKey = "DAILY_PENDING_REMINDER";
 
-    // Enforce Asia/Kolkata timezone for date mapping
     const formatter = new Intl.DateTimeFormat("en-US", {
       timeZone: "Asia/Kolkata",
       year: "numeric",
@@ -32,8 +31,8 @@ export class ReminderService {
     const istDateStr = `${dateMap.year}-${dateMap.month}-${dateMap.day}`;
     const startOfTodayIST = new Date(`${istDateStr}T00:00:00.000+05:30`);
 
-    // --- STRICT ATOMIC IDEMPOTENCY & CONCURRENCY PROTECTION ---
     let claimSuccess = false;
+    const staleThreshold = new Date(Date.now() - 10 * 60 * 1000);
 
     const executionRecord = await prisma.dailyJobExecution.findUnique({
       where: { jobKey_executionDate: { jobKey, executionDate: istDateStr } },
@@ -45,8 +44,16 @@ export class ReminderService {
         return { success: true, sent: false, reason: "already_sent_today" };
       }
       if (executionRecord.status === "PENDING") {
-        logger.info(`Result: SKIPPED_ALREADY_PROCESSING. Execution date: ${istDateStr}`);
-        return { success: true, sent: false, reason: "already_processing" };
+        if (executionRecord.updatedAt < staleThreshold) {
+          const updated = await prisma.dailyJobExecution.updateMany({
+            where: { id: executionRecord.id, status: "PENDING", updatedAt: executionRecord.updatedAt },
+            data: { updatedAt: new Date() },
+          });
+          if (updated.count > 0) claimSuccess = true;
+        } else {
+          logger.info(`Result: SKIPPED_ALREADY_PROCESSING. Execution date: ${istDateStr}`);
+          return { success: true, sent: false, reason: "already_processing" };
+        }
       }
       if (executionRecord.status === "FAILED") {
         const updated = await prisma.dailyJobExecution.updateMany({
@@ -73,7 +80,6 @@ export class ReminderService {
       return { success: true, sent: false, reason: "lock_claim_failed" };
     }
 
-    // --- EXECUTE BUSINESS LOGIC ---
     try {
       const count = await prisma.employee.count({
         where: {
@@ -85,20 +91,12 @@ export class ReminderService {
       const utcStr = now.toISOString();
       const istStr = new Intl.DateTimeFormat("en-CA", {
         timeZone: "Asia/Kolkata",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
         hour12: false,
-      })
-        .format(now)
-        .replace(", ", " ");
+      }).format(now).replace(", ", " ");
 
-      logger.info(
-        `Daily reminder trigger received.\nUTC: ${utcStr}\nIST: ${istStr}\nExecution date: ${istDateStr}`
-      );
+      logger.info(`Daily reminder trigger received.\nUTC: ${utcStr}\nIST: ${istStr}\nExecution date: ${istDateStr}`);
 
       const emailResult = await EmailService.sendAdminNotification(
         "Pending Onboarding Applications — Daily Reminder",
@@ -111,9 +109,7 @@ export class ReminderService {
       });
 
       const duration = Date.now() - startTime;
-      logger.info(
-        `Result: SENT\nPending applications: ${count}\nEmail ID: ${emailResult.id}\nDuration: ${duration}ms`
-      );
+      logger.info(`Result: SENT\nPending applications: ${count}\nEmail ID: ${emailResult.id}\nDuration: ${duration}ms`);
 
       return {
         success: true,

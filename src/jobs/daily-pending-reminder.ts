@@ -6,6 +6,7 @@ async function runDailyReminder(): Promise<void> {
   try {
     const result = await ReminderService.runDailyPendingReminder();
     logger.info(`Standalone Job Execution Completed: ${JSON.stringify(result)}`);
+    process.exitCode = 0;
   } catch (error: any) {
     logger.error("Error in standalone daily pending reminder job", error);
     process.exitCode = 1;
