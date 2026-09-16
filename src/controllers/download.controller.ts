@@ -2,13 +2,76 @@ import { Request, Response } from "express";
 import { prisma } from "../config/prisma";
 import { StorageService } from "../services/storage/storage.service";
 import { PDFDocument } from "pdf-lib";
-import { DocumentType } from "@prisma/client";
+import { DocumentType, Document } from "@prisma/client";
 import axios from "axios";
 
-export const downloadDocument = async (req: Request, res: Response): Promise<void> => {
+export async function mergeEmployeeDocumentsHelper(
+  documents: Document[],
+): Promise<Buffer> {
+  const mergedPdf = await PDFDocument.create();
+  const A4_WIDTH = 595.28;
+  const A4_HEIGHT = 841.89;
+
+  for (const doc of documents) {
+    try {
+      const signedUrl = await StorageService.getSignedUrl(doc.storedFilename);
+      const response = await axios.get(signedUrl, {
+        responseType: "arraybuffer",
+      });
+      const buffer = Buffer.from(response.data);
+
+      if (
+        doc.mimeType === "application/pdf" ||
+        doc.storedFilename.toLowerCase().endsWith(".pdf")
+      ) {
+        const pdfToMerge = await PDFDocument.load(buffer);
+        const copiedPages = await mergedPdf.copyPages(
+          pdfToMerge,
+          pdfToMerge.getPageIndices(),
+        );
+        copiedPages.forEach((page) => mergedPdf.addPage(page));
+      } else if (
+        doc.mimeType.startsWith("image/") ||
+        doc.storedFilename.toLowerCase().match(/\.(jpg|jpeg|png)$/)
+      ) {
+        let image;
+        if (
+          doc.mimeType === "image/png" ||
+          doc.storedFilename.toLowerCase().endsWith(".png")
+        ) {
+          image = await mergedPdf.embedPng(buffer);
+        } else {
+          image = await mergedPdf.embedJpg(buffer);
+        }
+
+        const page = mergedPdf.addPage([A4_WIDTH, A4_HEIGHT]);
+        const imgDims = image.scaleToFit(A4_WIDTH, A4_HEIGHT);
+        page.drawImage(image, {
+          x: (A4_WIDTH - imgDims.width) / 2,
+          y: (A4_HEIGHT - imgDims.height) / 2,
+          width: imgDims.width,
+          height: imgDims.height,
+        });
+      }
+    } catch (err) {
+      console.error(`[ERROR] Failed to process document ID ${doc.id}:`, err);
+      throw new Error(
+        `Corrupted source document encountered for ID: ${doc.id}`,
+      );
+    }
+  }
+
+  const mergedPdfBytes = await mergedPdf.save();
+  return Buffer.from(mergedPdfBytes);
+}
+
+export const downloadDocument = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
   try {
     const document = await prisma.document.findUnique({
-      where: { id: String(req.params.id) }
+      where: { id: String(req.params.id) },
     });
 
     if (!document) {
@@ -16,17 +79,24 @@ export const downloadDocument = async (req: Request, res: Response): Promise<voi
       return;
     }
 
-    const signedUrl = await StorageService.getSignedUrl(document.storedFilename);
+    const signedUrl = await StorageService.getSignedUrl(
+      document.storedFilename,
+    );
     res.redirect(signedUrl);
   } catch (error) {
-    res.status(500).json({ success: false, error: "Failed to fetch document." });
+    res
+      .status(500)
+      .json({ success: false, error: "Failed to fetch document." });
   }
 };
 
-export const downloadSelfie = async (req: Request, res: Response): Promise<void> => {
+export const downloadSelfie = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
   try {
     const employee = await prisma.employee.findUnique({
-      where: { id: String(req.params.id) }
+      where: { id: String(req.params.id) },
     });
 
     if (!employee || !employee.selfieFilename) {
@@ -34,14 +104,19 @@ export const downloadSelfie = async (req: Request, res: Response): Promise<void>
       return;
     }
 
-    const signedUrl = await StorageService.getSignedUrl(employee.selfieFilename);
+    const signedUrl = await StorageService.getSignedUrl(
+      employee.selfieFilename,
+    );
     res.redirect(signedUrl);
   } catch (error) {
     res.status(500).json({ success: false, error: "Failed to fetch selfie." });
   }
 };
 
-export const downloadMergedDocument = async (req: Request, res: Response): Promise<void> => {
+export const downloadMergedDocument = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
   try {
     const employeeId = String(req.params.employeeId);
     const type = String(req.params.type) as DocumentType;
@@ -53,12 +128,9 @@ export const downloadMergedDocument = async (req: Request, res: Response): Promi
 
     const employee = await prisma.employee.findUnique({
       where: { id: employeeId },
-      include: { 
-        documents: { 
-          where: { type },
-          orderBy: { uploadedAt: 'asc' }
-        } 
-      }
+      include: {
+        documents: { where: { type }, orderBy: { uploadedAt: "asc" } },
+      },
     });
 
     if (!employee || employee.documents.length === 0) {
@@ -66,53 +138,75 @@ export const downloadMergedDocument = async (req: Request, res: Response): Promi
       return;
     }
 
-    const documents = employee.documents;
-    const rawName = `${employee.firstName} ${employee.surname}`;
-    const safeName = rawName.trim().toUpperCase().replace(/\s+/g, '_');
-    const safeType = type.toUpperCase().replace(/\s+/g, '_');
+    const safeName = `${employee.firstName} ${employee.surname}`
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, "_");
+    const safeType = type.toUpperCase().replace(/\s+/g, "_");
     const filename = `${safeName}_${safeType}.pdf`;
 
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    const pdfBuffer = await mergeEmployeeDocumentsHelper(employee.documents);
 
-    if (documents.length === 1) {
-      const signedUrl = await StorageService.getSignedUrl(documents[0].storedFilename);
-      const response = await axios.get(signedUrl, { responseType: 'arraybuffer' });
-      
-      const pdfBuffer = Buffer.from(response.data);
-      res.setHeader('Content-Length', pdfBuffer.length);
-      res.send(pdfBuffer);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Length", pdfBuffer.length.toString());
+    res.send(pdfBuffer);
+  } catch (error) {
+    console.error("Merge error:", error);
+    res
+      .status(500)
+      .json({
+        success: false,
+        error: "Failed to generate multi-page document.",
+      });
+  }
+};
+
+export const downloadAllDocumentsMerged = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
+  try {
+    const employeeId = String(req.params.employeeId);
+
+    const employee = await prisma.employee.findUnique({
+      where: { id: employeeId },
+      include: {
+        documents: {
+          orderBy: { uploadedAt: "asc" },
+        },
+      },
+    });
+
+    if (!employee) {
+      res.status(404).json({ success: false, error: "Employee not found." });
       return;
     }
 
-    const mergedPdf = await PDFDocument.create();
-
-    for (const doc of documents) {
-      try {
-        const signedUrl = await StorageService.getSignedUrl(doc.storedFilename);
-        const response = await axios.get(signedUrl, { responseType: 'arraybuffer' });
-        
-        const pdfToMerge = await PDFDocument.load(response.data);
-        const copiedPages = await mergedPdf.copyPages(pdfToMerge, pdfToMerge.getPageIndices());
-        
-        copiedPages.forEach((page) => {
-          mergedPdf.addPage(page);
-        });
-      } catch (err) {
-        console.error(`[ERROR] Failed to process document ID ${doc.id}:`, err);
-        res.status(500).json({ success: false, error: "Corrupted source document encountered. Cannot generate PDF." });
-        return;
-      }
+    if (employee.documents.length === 0) {
+      res.status(404).json({ success: false, error: "No documents found." });
+      return;
     }
 
-    const mergedPdfBytes = await mergedPdf.save();
-    const pdfBuffer = Buffer.from(mergedPdfBytes);
+    const safeName = `${employee.firstName} ${employee.surname}`
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, "_");
+    const filename = `${safeName}_ALL.pdf`;
 
-    res.setHeader('Content-Length', pdfBuffer.length);
+    const pdfBuffer = await mergeEmployeeDocumentsHelper(employee.documents);
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Length", pdfBuffer.length.toString());
     res.send(pdfBuffer);
-
   } catch (error) {
-    console.error("Merge error:", error);
-    res.status(500).json({ success: false, error: "Failed to generate multi-page document." });
+    console.error("Merge ALL error:", error);
+    res
+      .status(500)
+      .json({
+        success: false,
+        error: "Failed to generate ALL multi-page document.",
+      });
   }
 };
