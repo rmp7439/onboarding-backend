@@ -8,7 +8,9 @@ if (process.env.NODE_ENV === 'production') {
   requiredEnvs.push(
     'RESEND_API_KEY',
     'ADMIN_NOTIFICATION_EMAIL',
-    'MAIL_FROM'
+    'MAIL_FROM',
+    'QSTASH_CURRENT_SIGNING_KEY',
+    'QSTASH_NEXT_SIGNING_KEY'
   );
 }
 
@@ -26,6 +28,8 @@ interface EnvConfig {
   RESEND_API_KEY: string;
   ADMIN_NOTIFICATION_EMAIL: string;
   MAIL_FROM: string;
+  QSTASH_CURRENT_SIGNING_KEY: string;
+  QSTASH_NEXT_SIGNING_KEY: string;
 }
 
 export const env: EnvConfig = {
@@ -36,4 +40,6 @@ export const env: EnvConfig = {
   RESEND_API_KEY: process.env.RESEND_API_KEY || '',
   ADMIN_NOTIFICATION_EMAIL: process.env.ADMIN_NOTIFICATION_EMAIL || '',
   MAIL_FROM: process.env.MAIL_FROM || '',
+  QSTASH_CURRENT_SIGNING_KEY: process.env.QSTASH_CURRENT_SIGNING_KEY || '',
+  QSTASH_NEXT_SIGNING_KEY: process.env.QSTASH_NEXT_SIGNING_KEY || '',
 };

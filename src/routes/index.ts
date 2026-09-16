@@ -12,6 +12,7 @@ import bankRouter from './bank.route';
 import notificationRouter from './notification.route';
 import userRouter from './user.route';
 import unitRouter from './unit.route';
+import internalRouter from './internal.route';
 
 const router = Router();
 
@@ -28,5 +29,6 @@ router.use(adminRouter);
 router.use(activityLogRouter);
 router.use(bankRouter);
 router.use(notificationRouter);
+router.use(internalRouter);
 
 export default router;
