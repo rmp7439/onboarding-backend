@@ -8,6 +8,7 @@ import { StorageService } from "../storage/storage.service";
 import { EmailService } from "../email/email.service";
 import { PushService } from "../notifications/push.service";
 import { logger } from "../../utils/logger";
+import crypto from "crypto";
 
 type EmployeeWithRejectReason = Employee & {
   rejectReason?: string | null;
@@ -194,12 +195,22 @@ export class EmployeeService {
         where: { id: employee.id },
         data: employeeUpdateData,
       }),
-      prisma.employeeUpdateRequest.create({
+      prisma.updateRequest.create({
         data: {
+          id: crypto.randomUUID(),
+          employeeCode: employee.employeeCode || "",
+          firstName: employee.firstName,
+          surname: employee.surname,
+          fatherName: employee.fatherName,
+          motherName: employee.motherName || null,
           employeeId: employee.id,
-          updateType,
-          description,
-          requestedByUserId: actor.id,
+          createdByUserId: actor.id,
+          updateCategory: updateType,
+          updateData: {
+            ...employeeUpdateData,
+            description,
+          },
+          updatedAt: new Date(),
         },
       }),
     ]);

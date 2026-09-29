@@ -8,40 +8,36 @@ datasource db {
 }
 
 model User {
-  id          String   @id @default(cuid())
-  userId      String   @unique @default(cuid())
-  name        String
-  mobile      String   @unique
-  password    String
-  active      Boolean  @default(true)
-  isProtected Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  units UserUnit[]
-  employees  Employee[] @relation("EmployeeCreatedBy")
-
-  pushTokens    UserPushToken[]
+  id            String          @id @default(cuid())
+  name          String
+  password      String
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  active        Boolean         @default(true)
+  mobile        String          @unique
+  userId        String          @unique @default(cuid())
+  isProtected   Boolean         @default(false)
+  employees     Employee[]      @relation("EmployeeCreatedBy")
   notifications Notification[]
-  updateRequests EmployeeUpdateRequest[]
+  UpdateRequest UpdateRequest[]
+  pushTokens    UserPushToken[]
+  units         UserUnit[]
 }
 
 model Unit {
-  id             String   @id @default(cuid())
-  name           String   @unique
-  isProtected    Boolean  @default(false)
-  requiredFields String[] @default([])
-  createdAt      DateTime @default(now())
-
-  users UserUnit[]
+  id             String     @id @default(cuid())
+  name           String     @unique
+  createdAt      DateTime   @default(now())
+  isProtected    Boolean    @default(false)
+  requiredFields String[]   @default([])
+  users          UserUnit[]
 }
 
 model UserUnit {
   userId String
   unitId String
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  unit Unit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, unitId])
 }
@@ -64,8 +60,6 @@ model Employee {
   husbandName            String?
   gender                 Gender
   bloodGroup             BloodGroup
-  maritalStatus          MaritalStatus    @default(SINGLE)
-  education              HighestEducation @default(OTHER)
   dateOfBirth            DateTime
   joiningDate            DateTime
   mobile                 String           @unique
@@ -73,17 +67,11 @@ model Employee {
   pan                    String?          @unique
   uan                    String?
   esic                   String?
-  drivingLicence         String?
   permanentAddress       String
   currentAddress         String
   city                   String
   state                  String
   pinCode                String
-  permanentPoliceStation String?
-  currentCity            String?
-  currentState           String?
-  currentPinCode         String?
-  accountHolderName      String?
   bankName               String
   accountNumber          String
   ifsc                   String
@@ -92,9 +80,6 @@ model Employee {
   emergencyName          String
   emergencyRelation      String
   emergencyPhone         String
-  nomineeName            String?
-  nomineeRelation        String?
-  nomineeMobile          String?
   selfieFilename         String?
   selfieMimeType         String?
   selfieSize             Int?
@@ -103,10 +88,22 @@ model Employee {
   rejectReason           String?
   correctionRemark       String?
   unit                   String?
+  accountHolderName      String?
+  currentCity            String?
+  currentPinCode         String?
+  currentState           String?
+  drivingLicence         String?
+  education              HighestEducation @default(OTHER)
+  maritalStatus          MaritalStatus    @default(SINGLE)
+  nomineeMobile          String?
+  nomineeName            String?
+  nomineeRelation        String?
+  permanentPoliceStation String?
   createdByUserId        String?
-  createdBy              User?            @relation("EmployeeCreatedBy", fields: [createdByUserId], references: [id])
+  motherName             String?
   documents              Document[]
-  updateRequests         EmployeeUpdateRequest[]
+  createdBy              User?            @relation("EmployeeCreatedBy", fields: [createdByUserId], references: [id])
+  UpdateRequest          UpdateRequest[]
 
   @@index([firstName, surname])
   @@index([createdByUserId])
@@ -114,13 +111,13 @@ model Employee {
 
 model Admin {
   id        String   @id @default(cuid())
-  username  String   @unique
   password  String
   name      String
   role      String   @default("ADMIN")
-  active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  active    Boolean  @default(true)
+  username  String   @unique
 }
 
 model Document {
@@ -139,24 +136,105 @@ model Document {
 }
 
 model ActivityLog {
-  id          String   @id @default(cuid())
-  action      String   
-  actorId     String
-  actorName   String
-  actorEmail  String
-  actorRole   String
-  targetId    String?
-  targetName  String?
-  targetType  String?  
-  changes     Json?    
-  ipAddress   String?
-  userAgent   String?
-  createdAt   DateTime @default(now())
+  id         String   @id @default(cuid())
+  action     String
+  actorId    String
+  actorName  String
+  actorEmail String
+  actorRole  String
+  targetId   String?
+  targetName String?
+  targetType String?
+  changes    Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
 
   @@index([createdAt])
   @@index([actorId])
   @@index([targetId])
   @@index([action])
+}
+
+model UserPushToken {
+  id         String   @id @default(cuid())
+  userId     String
+  token      String   @unique
+  platform   String?
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  lastUsedAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Notification {
+  id         String    @id @default(cuid())
+  userId     String
+  employeeId String?
+  type       String
+  title      String
+  body       String
+  data       Json?
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([employeeId])
+}
+
+model DailyJobExecution {
+  id            String   @id @default(cuid())
+  jobKey        String
+  executionDate String
+  status        String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([jobKey, executionDate])
+  @@index([jobKey])
+}
+
+model UpdateDocument {
+  id               String        @id
+  updateRequestId  String
+  type             DocumentType
+  slotId           String?
+  storedFilename   String
+  originalFilename String
+  mimeType         String
+  fileSize         Int
+  uploadedAt       DateTime      @default(now())
+  fileExtension    String
+  UpdateRequest    UpdateRequest @relation(fields: [updateRequestId], references: [id], onDelete: Cascade)
+
+  @@index([updateRequestId])
+}
+
+model UpdateRequest {
+  id              String              @id
+  employeeCode    String
+  firstName       String
+  surname         String
+  fatherName      String
+  updateCategory  String
+  updateData      Json
+  createdByUserId String
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime
+  employeeId      String
+  status          UpdateRequestStatus @default(PENDING)
+  motherName      String?
+  UpdateDocument  UpdateDocument[]
+  User            User                @relation(fields: [createdByUserId], references: [id])
+  Employee        Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([createdByUserId])
+  @@index([employeeId])
+  @@index([updateCategory, status])
 }
 
 enum UserStatus {
@@ -221,66 +299,8 @@ enum BloodGroup {
   UNAVAILABLE
 }
 
-enum UpdateType {
-  BANK_DETAILS
-  MOBILE_NUMBER
-  AADHAR_DETAILS
-  OTHER_UPDATES
-}
-
-model EmployeeUpdateRequest {
-  id                String     @id @default(cuid())
-  employeeId        String
-  updateType        UpdateType
-  description       String?
-  requestedByUserId String
-  createdAt         DateTime   @default(now())
-
-  employee          Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  requestedBy       User       @relation(fields: [requestedByUserId], references: [id])
-
-  @@index([employeeId])
-  @@index([requestedByUserId])
-}
-
-model UserPushToken {
-  id         String   @id @default(cuid())
-  userId     String
-  token      String   @unique
-  platform   String?
-  active     Boolean  @default(true)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  lastUsedAt DateTime @default(now())
-
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  @@index([userId])
-}
-
-model Notification {
-  id         String   @id @default(cuid())
-  userId     String
-  employeeId String?
-  type       String
-  title      String
-  body       String
-  data       Json?
-  readAt     DateTime?
-  createdAt  DateTime @default(now())
-
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  @@index([userId])
-  @@index([employeeId])
-}
-
-model DailyJobExecution {
-  id            String   @id @default(cuid())
-  jobKey        String
-  executionDate String
-  status        String   
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-
-  @@unique([jobKey, executionDate])
-  @@index([jobKey])
+enum UpdateRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
