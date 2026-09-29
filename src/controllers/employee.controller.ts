@@ -296,3 +296,29 @@ export const deleteEmployee: RequestHandler = async (req, res): Promise<void> =>
     res.status(statusCode).json({ success: false, error: error.message });
   }
 };
+
+export const requestUpdate: RequestHandler = async (
+  req,
+  res,
+): Promise<void> => {
+  try {
+    const user = (req as any).user;
+    const actorContext = {
+      id: user.id,
+      name: user.name || user.username,
+      username: user.username,
+      role: user.role,
+      ip: req.ip,
+      userAgent: req.get("User-Agent"),
+    };
+
+    const result = await EmployeeService.requestUpdate(
+      req.body,
+      actorContext,
+    );
+    res.status(200).json({ success: true, data: result });
+  } catch (error: any) {
+    const statusCode = error.message.includes("already") || error.message.includes("conflict") ? 409 : 400;
+    res.status(error.message.includes("not found") ? 404 : statusCode).json({ success: false, error: error.message });
+  }
+};

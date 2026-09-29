@@ -18,13 +18,16 @@ export class EmployeeService {
     data: Prisma.EmployeeCreateInput,
     createdByUserId?: string,
   ): Promise<Employee> {
-    
-    data.aadhaar = typeof data.aadhaar === 'string' && data.aadhaar.trim() !== '' ? data.aadhaar.trim() : null;
-    data.pan = typeof data.pan === 'string' && data.pan.trim() !== '' ? data.pan.trim() : null;
+    data.aadhaar =
+      typeof data.aadhaar === "string" && data.aadhaar.trim() !== ""
+        ? data.aadhaar.trim()
+        : null;
+    data.pan =
+      typeof data.pan === "string" && data.pan.trim() !== ""
+        ? data.pan.trim()
+        : null;
 
-    const orConditions: any[] = [
-      { mobile: data.mobile }
-    ];
+    const orConditions: any[] = [{ mobile: data.mobile }];
 
     if (data.aadhaar) {
       orConditions.push({ aadhaar: data.aadhaar });
@@ -82,10 +85,137 @@ export class EmployeeService {
     // Trigger Admin Notification Email (non-blocking)
     EmailService.sendAdminNotification(
       "New Onboarding Application Received",
-      `You have received an application of ${newEmployee.firstName} ${newEmployee.surname} from ${newEmployee.unit} for your approval.`
-    ).catch((e: any) => logger.error("Registration admin email notification failed:", e?.message || e));
+      `You have received an application of ${newEmployee.firstName} ${newEmployee.surname} from ${newEmployee.unit} for your approval.`,
+    ).catch((e: any) =>
+      logger.error(
+        "Registration admin email notification failed:",
+        e?.message || e,
+      ),
+    );
 
     return newEmployee;
+  }
+
+  static async requestUpdate(data: any, actor: ActorContext) {
+    const {
+      employeeCode,
+      firstName,
+      surname,
+      fatherName,
+      updateFor,
+      bank,
+      mobile,
+      aadhaar,
+      other,
+    } = data;
+
+    if (!employeeCode) throw new Error("Employee Code is required.");
+
+    const employee = await prisma.employee.findUnique({
+      where: { employeeCode },
+    });
+
+    if (!employee) throw new Error("Employee not found.");
+
+    if (
+      employee.firstName.trim().toLowerCase() !==
+        firstName.trim().toLowerCase() ||
+      employee.surname.trim().toLowerCase() !== surname.trim().toLowerCase() ||
+      employee.fatherName.trim().toLowerCase() !==
+        fatherName.trim().toLowerCase()
+    ) {
+      throw new Error(
+        "Employee identifying information does not match our records.",
+      );
+    }
+
+    let updateType: any;
+    let description: string | null = null;
+    const employeeUpdateData: any = {};
+    const changes: any[] = [];
+
+    if (updateFor === "Bank Details") {
+      updateType = "BANK_DETAILS";
+      employeeUpdateData.accountHolderName = bank.accountHolderName;
+      employeeUpdateData.bankName = bank.bankName;
+      employeeUpdateData.accountNumber = bank.accountNumber;
+      employeeUpdateData.ifsc = bank.ifsc;
+      employeeUpdateData.micr = bank.micr || null;
+
+      changes.push({ field: "bankDetails", old: "***", new: "***" });
+    } else if (updateFor === "Mobile Number") {
+      updateType = "MOBILE_NUMBER";
+      if (!mobile.mobile) throw new Error("Mobile number is required.");
+
+      const existingMobile = await prisma.employee.findUnique({
+        where: { mobile: mobile.mobile },
+      });
+      if (existingMobile && existingMobile.id !== employee.id) {
+        throw new Error(
+          "Mobile number already registered to another employee.",
+        );
+      }
+
+      employeeUpdateData.mobile = mobile.mobile;
+      changes.push({
+        field: "mobile",
+        old: employee.mobile,
+        new: mobile.mobile,
+      });
+    } else if (updateFor === "Aadhar Details") {
+      updateType = "AADHAR_DETAILS";
+      if (!aadhaar.aadhaar) throw new Error("Aadhaar number is required.");
+
+      const existingAadhaar = await prisma.employee.findUnique({
+        where: { aadhaar: aadhaar.aadhaar },
+      });
+      if (existingAadhaar && existingAadhaar.id !== employee.id) {
+        throw new Error("Aadhaar already registered to another employee.");
+      }
+
+      employeeUpdateData.aadhaar = aadhaar.aadhaar;
+      changes.push({
+        field: "aadhaar",
+        old: employee.aadhaar,
+        new: aadhaar.aadhaar,
+      });
+    } else if (updateFor === "Other Updates") {
+      updateType = "OTHER_UPDATES";
+      if (!other.description)
+        throw new Error("Update description is required.");
+      description = other.description;
+      changes.push({ field: "otherUpdate", old: null, new: description });
+    } else {
+      throw new Error("Invalid update type.");
+    }
+
+    const [updatedEmployee, updateRequest] = await prisma.$transaction([
+      prisma.employee.update({
+        where: { id: employee.id },
+        data: employeeUpdateData,
+      }),
+      prisma.employeeUpdateRequest.create({
+        data: {
+          employeeId: employee.id,
+          updateType,
+          description,
+          requestedByUserId: actor.id,
+        },
+      }),
+    ]);
+
+    await ActivityLogService.logAction({
+      action: `EMPLOYEE_${updateType}_SUBMITTED`,
+      actor,
+      target: {
+        id: employee.id,
+        name: `${employee.firstName} ${employee.surname}`,
+        type: "EMPLOYEE",
+      },
+      changes,
+    });
+
+    return { employeeId: employee.id, updateRequestId: updateRequest.id };
   }
 
   static async deleteEmployee(id: string, actor: ActorContext): Promise<void> {
@@ -181,19 +311,25 @@ export class EmployeeService {
     const employee = await this.getEmployeeById(id);
 
     if (data.aadhaar !== undefined) {
-      data.aadhaar = typeof data.aadhaar === 'string' && data.aadhaar.trim() !== '' ? data.aadhaar.trim() : null;
+      data.aadhaar =
+        typeof data.aadhaar === "string" && data.aadhaar.trim() !== ""
+          ? data.aadhaar.trim()
+          : null;
     }
     if (data.pan !== undefined) {
-      data.pan = typeof data.pan === 'string' && data.pan.trim() !== '' ? data.pan.trim() : null;
+      data.pan =
+        typeof data.pan === "string" && data.pan.trim() !== ""
+          ? data.pan.trim()
+          : null;
     }
 
     const orConditions = [];
     if (data.mobile && data.mobile !== employee.mobile)
       orConditions.push({ mobile: data.mobile as string });
-    
+
     if (data.aadhaar && data.aadhaar !== employee.aadhaar)
       orConditions.push({ aadhaar: data.aadhaar as string });
-      
+
     if (data.pan && data.pan !== employee.pan)
       orConditions.push({ pan: data.pan as string });
 
@@ -310,16 +446,20 @@ export class EmployeeService {
     rejectReason: string | null = null,
   ): Promise<Employee> {
     await this.getEmployeeById(id);
-    
+
     const updatedEmployee = await prisma.employee.update({
       where: { id },
       data: { status, rejectReason },
     });
 
-    if (updatedEmployee.createdByUserId && (status === "APPROVED" || status === "REJECTED")) {
-      const title = status === "APPROVED" ? "Application Approved" : "Application Rejected";
+    if (
+      updatedEmployee.createdByUserId &&
+      (status === "APPROVED" || status === "REJECTED")
+    ) {
+      const title =
+        status === "APPROVED" ? "Application Approved" : "Application Rejected";
       let body = `Your onboarding application for ${updatedEmployee.firstName} ${updatedEmployee.surname} has been ${status.toLowerCase()}.`;
-      
+
       if (status === "REJECTED" && rejectReason) {
         body += ` Reason: ${rejectReason}`;
       }
@@ -330,8 +470,8 @@ export class EmployeeService {
         body,
         { type: `APPLICATION_${status}`, employeeId: id },
         `APPLICATION_${status}`,
-        id
-      ).catch(e => console.error("Push notification failed:", e));
+        id,
+      ).catch((e) => console.error("Push notification failed:", e));
     }
 
     return updatedEmployee;
@@ -345,14 +485,14 @@ export class EmployeeService {
     const codeExists = await prisma.employee.findUnique({
       where: { employeeCode },
     });
-    
+
     if (codeExists && codeExists.id !== id) {
       throw new Error("Employee code is already in use by another employee.");
     }
-      
-    const updatedEmployee = await prisma.employee.update({ 
-      where: { id }, 
-      data: { employeeCode } 
+
+    const updatedEmployee = await prisma.employee.update({
+      where: { id },
+      data: { employeeCode },
     });
 
     if (updatedEmployee.createdByUserId) {
@@ -362,8 +502,8 @@ export class EmployeeService {
         `Employee code ${employeeCode} has been assigned to ${updatedEmployee.firstName} ${updatedEmployee.surname}.`,
         { type: "EMPLOYEE_CODE_ASSIGNED", employeeId: id },
         "EMPLOYEE_CODE_ASSIGNED",
-        id
-      ).catch(e => console.error("Push notification failed:", e));
+        id,
+      ).catch((e) => console.error("Push notification failed:", e));
     }
 
     return updatedEmployee;
@@ -377,19 +517,25 @@ export class EmployeeService {
     const employee = await this.getEmployeeById(id);
 
     if (data.aadhaar !== undefined) {
-      data.aadhaar = typeof data.aadhaar === 'string' && data.aadhaar.trim() !== '' ? data.aadhaar.trim() : null;
+      data.aadhaar =
+        typeof data.aadhaar === "string" && data.aadhaar.trim() !== ""
+          ? data.aadhaar.trim()
+          : null;
     }
     if (data.pan !== undefined) {
-      data.pan = typeof data.pan === 'string' && data.pan.trim() !== '' ? data.pan.trim() : null;
+      data.pan =
+        typeof data.pan === "string" && data.pan.trim() !== ""
+          ? data.pan.trim()
+          : null;
     }
 
     const orConditions = [];
     if (data.mobile && data.mobile !== employee.mobile)
       orConditions.push({ mobile: data.mobile as string });
-    
+
     if (data.aadhaar && data.aadhaar !== employee.aadhaar)
       orConditions.push({ aadhaar: data.aadhaar as string });
-      
+
     if (data.pan && data.pan !== employee.pan)
       orConditions.push({ pan: data.pan as string });
 

@@ -23,6 +23,7 @@ model User {
 
   pushTokens    UserPushToken[]
   notifications Notification[]
+  updateRequests EmployeeUpdateRequest[]
 }
 
 model Unit {
@@ -68,7 +69,7 @@ model Employee {
   dateOfBirth            DateTime
   joiningDate            DateTime
   mobile                 String           @unique
-  aadhaar                String?           @unique
+  aadhaar                String?          @unique
   pan                    String?          @unique
   uan                    String?
   esic                   String?
@@ -105,6 +106,7 @@ model Employee {
   createdByUserId        String?
   createdBy              User?            @relation("EmployeeCreatedBy", fields: [createdByUserId], references: [id])
   documents              Document[]
+  updateRequests         EmployeeUpdateRequest[]
 
   @@index([firstName, surname])
   @@index([createdByUserId])
@@ -138,15 +140,15 @@ model Document {
 
 model ActivityLog {
   id          String   @id @default(cuid())
-  action      String   // e.g., "EMPLOYEE_UPDATED", "ADMIN_CREATED"
+  action      String   
   actorId     String
   actorName   String
   actorEmail  String
   actorRole   String
   targetId    String?
   targetName  String?
-  targetType  String?  // e.g., "EMPLOYEE", "ADMIN", "DOCUMENT"
-  changes     Json?    // Stores array of { field, old, new }
+  targetType  String?  
+  changes     Json?    
   ipAddress   String?
   userAgent   String?
   createdAt   DateTime @default(now())
@@ -219,6 +221,28 @@ enum BloodGroup {
   UNAVAILABLE
 }
 
+enum UpdateType {
+  BANK_DETAILS
+  MOBILE_NUMBER
+  AADHAR_DETAILS
+  OTHER_UPDATES
+}
+
+model EmployeeUpdateRequest {
+  id                String     @id @default(cuid())
+  employeeId        String
+  updateType        UpdateType
+  description       String?
+  requestedByUserId String
+  createdAt         DateTime   @default(now())
+
+  employee          Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  requestedBy       User       @relation(fields: [requestedByUserId], references: [id])
+
+  @@index([employeeId])
+  @@index([requestedByUserId])
+}
+
 model UserPushToken {
   id         String   @id @default(cuid())
   userId     String
@@ -253,7 +277,7 @@ model DailyJobExecution {
   id            String   @id @default(cuid())
   jobKey        String
   executionDate String
-  status        String   // "PENDING", "SENT", or "FAILED"
+  status        String   
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
