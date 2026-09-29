@@ -18,7 +18,11 @@ import updateRequestRouter from './update-request.route';
 const router = Router();
 
 router.use('/health', healthRouter);
+
+router.use(updateRequestRouter);
+
 router.use(employeeRouter);
+
 router.use(uploadRouter);
 router.use(dashboardRouter);
 router.use(authRouter);
@@ -31,6 +35,5 @@ router.use(activityLogRouter);
 router.use(bankRouter);
 router.use(notificationRouter);
 router.use(internalRouter);
-router.use(updateRequestRouter);
 
 export default router;
