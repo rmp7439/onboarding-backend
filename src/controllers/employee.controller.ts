@@ -322,3 +322,13 @@ export const requestUpdate: RequestHandler = async (
     res.status(error.message.includes("not found") ? 404 : statusCode).json({ success: false, error: error.message });
   }
 };
+
+export const getMyUpdateRequests: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const userId = (req as any).user.id;
+    const requests = await EmployeeService.getMyUpdateRequests(userId);
+    res.status(200).json({ success: true, data: requests });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: "Failed to fetch update requests." });
+  }
+};

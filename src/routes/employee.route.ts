@@ -13,6 +13,7 @@ import {
   adminUpdateEmployee,
   deleteEmployee,
   requestUpdate,
+  getMyUpdateRequests,
 } from "../controllers/employee.controller";
 import {
   validateRegistration,
@@ -85,6 +86,17 @@ router.get(
     ROLES.SUPERVISOR,
   ) as RequestHandler,
   getMyApplications as RequestHandler,
+);
+router.get(
+  "/employee/my-update-requests",
+  authenticateToken as RequestHandler,
+  RequireRole(
+    ROLES.DEV,
+    ROLES.SUPER_ADMIN,
+    ROLES.ADMIN,
+    ROLES.SUPERVISOR,
+  ) as RequestHandler,
+  getMyUpdateRequests as RequestHandler,
 );
 
 router.get(

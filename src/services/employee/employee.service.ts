@@ -218,6 +218,12 @@ export class EmployeeService {
       changes,
     });
 
+    // --- ADDED: Admin Email Notification ---
+    EmailService.sendAdminNotification(
+      `New Employee Update Request — ${employee.employeeCode || 'Pending'} — ${updateType.replace(/_/g, ' ')}`,
+      `Employee Name: ${employee.firstName} ${employee.surname}\nEmployee Code: ${employee.employeeCode || 'Pending'}\nUpdate Type: ${updateType.replace(/_/g, ' ')}\nRequest ID: ${updateRequest.id}\nSubmitted At: ${new Date().toISOString()}\n\nPlease review this request in the Admin portal Updates section.`
+    ).catch(e => logger.error("Admin notification email failed", e));
+
     return { employeeId: employee.id, updateRequestId: updateRequest.id };
   }
 
@@ -285,6 +291,17 @@ export class EmployeeService {
         updatedAt: true,
         joiningDate: true,
       },
+    });
+  }
+
+  // --- ADDED: Mobile endpoint to fetch returned/rejected updates ---
+  static async getMyUpdateRequests(userId: string) {
+    return prisma.updateRequest.findMany({
+      where: { 
+        createdByUserId: userId, 
+        status: { in: ['RETURNED_FOR_CORRECTION', 'REJECTED'] } 
+      },
+      orderBy: { updatedAt: 'desc' }
     });
   }
 

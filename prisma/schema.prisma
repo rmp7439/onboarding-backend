@@ -215,24 +215,25 @@ model UpdateDocument {
 }
 
 model UpdateRequest {
-  id               String              @id
-  employeeCode     String
-  firstName        String
-  surname          String
-  fatherName       String
-  updateCategory   String
-  updateData       Json
-  createdByUserId  String
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
-  employeeId       String
-  status           UpdateRequestStatus @default(PENDING)
-  motherName       String?
+  id              String              @id
+  employeeCode    String
+  firstName       String
+  surname         String
+  fatherName      String
+  updateCategory  String
+  updateData      Json
+  createdByUserId String
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  employeeId      String
+  status          UpdateRequestStatus @default(PENDING)
+  motherName      String?
   correctionRemark String?
-
-  UpdateDocument UpdateDocument[]
-  User           User             @relation(fields: [createdByUserId], references: [id])
-  Employee       Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  rejectReason     String?            
+  
+  UpdateDocument  UpdateDocument[]
+  User            User                @relation(fields: [createdByUserId], references: [id])
+  Employee        Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([createdByUserId])
   @@index([employeeId])

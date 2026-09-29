@@ -13,6 +13,7 @@ import notificationRouter from './notification.route';
 import userRouter from './user.route';
 import unitRouter from './unit.route';
 import internalRouter from './internal.route';
+import updateRequestRouter from './update-request.route';
 
 const router = Router();
 
@@ -30,5 +31,6 @@ router.use(activityLogRouter);
 router.use(bankRouter);
 router.use(notificationRouter);
 router.use(internalRouter);
+router.use(updateRequestRouter);
 
 export default router;
