@@ -1,0 +1,1 @@
+ALTER TABLE "UpdateRequest" ADD COLUMN "correctionRemark" TEXT;
