@@ -119,15 +119,11 @@ export class EmployeeService {
     if (!employee) throw new Error("Employee not found.");
 
     if (
-      employee.firstName.trim().toLowerCase() !==
-        firstName.trim().toLowerCase() ||
+      employee.firstName.trim().toLowerCase() !== firstName.trim().toLowerCase() ||
       employee.surname.trim().toLowerCase() !== surname.trim().toLowerCase() ||
-      employee.fatherName.trim().toLowerCase() !==
-        fatherName.trim().toLowerCase()
+      employee.fatherName.trim().toLowerCase() !== fatherName.trim().toLowerCase()
     ) {
-      throw new Error(
-        "Employee identifying information does not match our records.",
-      );
+      throw new Error("Employee identifying information does not match our records.");
     }
 
     let updateType: any;
@@ -152,9 +148,7 @@ export class EmployeeService {
         where: { mobile: mobile.mobile },
       });
       if (existingMobile && existingMobile.id !== employee.id) {
-        throw new Error(
-          "Mobile number already registered to another employee.",
-        );
+        throw new Error("Mobile number already registered to another employee.");
       }
 
       employeeUpdateData.mobile = mobile.mobile;
@@ -182,20 +176,16 @@ export class EmployeeService {
       });
     } else if (updateFor === "Other Updates") {
       updateType = "OTHER_UPDATES";
-      if (!other.description)
-        throw new Error("Update description is required.");
+      if (!other.description) throw new Error("Update description is required.");
       description = other.description;
       changes.push({ field: "otherUpdate", old: null, new: description });
     } else {
       throw new Error("Invalid update type.");
     }
 
-    const [updatedEmployee, updateRequest] = await prisma.$transaction([
-      prisma.employee.update({
-        where: { id: employee.id },
-        data: employeeUpdateData,
-      }),
-      prisma.updateRequest.create({
+    // NEW FLOW: Create the UpdateRequest atomatically. Do NOT mutate Employee.
+    const updateRequest = await prisma.$transaction(async (tx) => {
+      return await tx.updateRequest.create({
         data: {
           id: crypto.randomUUID(),
           employeeCode: employee.employeeCode || "",
@@ -210,13 +200,15 @@ export class EmployeeService {
             ...employeeUpdateData,
             description,
           },
+          status: "PENDING",
           updatedAt: new Date(),
         },
-      }),
-    ]);
+      });
+    });
 
+    // Log the request creation, clarifying it's merely a submission.
     await ActivityLogService.logAction({
-      action: `EMPLOYEE_${updateType}_SUBMITTED`,
+      action: `UPDATE_REQUEST_SUBMITTED`,
       actor,
       target: {
         id: employee.id,

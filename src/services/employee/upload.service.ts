@@ -3,6 +3,7 @@ import { DocumentType, Employee, Document } from "@prisma/client";
 import { DocumentProcessorService } from "../processing/document-processor.service";
 import { StorageService } from "../storage/storage.service";
 import { logger } from "../../utils/logger";
+import crypto from "crypto";
 
 export class UploadService {
   static async saveSelfie(
@@ -52,7 +53,7 @@ export class UploadService {
     type: DocumentType,
     file: Express.Multer.File,
     slotId?: string,
-  ): Promise<Document> {
+  ): Promise<any> {
     const employee = await prisma.employee.findUnique({
       where: { id: employeeId },
     });
@@ -96,6 +97,37 @@ export class UploadService {
       processedMetadata.mimeType,
     );
 
+    // --- NEW LOGIC: Intelligent Routing for Update Documents ---
+    // Check if the employee has a freshly created PENDING update request
+    const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000);
+    const pendingUpdate = await prisma.updateRequest.findFirst({
+      where: {
+        employeeId,
+        status: "PENDING",
+        createdAt: { gte: fiveMinsAgo },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    // If an active update request exists, attach the document to the UpdateRequest
+    if (pendingUpdate) {
+      const updateDocument = await prisma.updateDocument.create({
+        data: {
+          id: crypto.randomUUID(),
+          updateRequestId: pendingUpdate.id,
+          type,
+          storedFilename: storagePath,
+          originalFilename: targetFilename,
+          mimeType: processedMetadata.mimeType,
+          fileSize: processedMetadata.size,
+          fileExtension: processedMetadata.extension,
+          slotId: slotId || null,
+        },
+      });
+      return updateDocument;
+    }
+
+    // --- EXISTING LOGIC: Normal Onboarding Document ---
     const document = await prisma.document.create({
       data: {
         employeeId,
