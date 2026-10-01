@@ -120,7 +120,7 @@ function renderEmployeeProfileLayout(
   };
 
   addSection("Personal Details", {
-    "Name": employee.firstName,
+    "Name as per Aadhaar": employee.firstName,
     "Surname": employee.surname,
     "Father Name": employee.fatherName,
     "Husband Name": employee.husbandName,
@@ -280,8 +280,8 @@ export class ReportService {
       { header: "EMPCODE", key: "empCode", width: 15 },
       { header: "APPLICATION NO", key: "applicationNo", width: 20 },
       { header: "CLIENT EMP ID", key: "clientEmpId", width: 15 },
-      { header: "Name", key: "firstName", width: 30 },
-      { header: "Surname", key: "surname", width: 30 },
+      { header: "NAME AS PER AADHAAR", key: "firstName", width: 30 },
+      { header: "SURNAME", key: "surname", width: 30 },
       { header: "F/H NAME", key: "fhName", width: 30 },
       { header: "MOTHER NAME", key: "motherName", width: 20 },
       { header: "STATUS", key: "status", width: 15 },
