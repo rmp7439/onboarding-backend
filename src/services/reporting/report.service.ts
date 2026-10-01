@@ -120,7 +120,8 @@ function renderEmployeeProfileLayout(
   };
 
   addSection("Personal Details", {
-    Name: `${employee.firstName} ${employee.surname}`,
+    "Name": employee.firstName,
+    "Surname": employee.surname,
     "Father Name": employee.fatherName,
     "Husband Name": employee.husbandName,
     Gender: formatEnum(employee.gender),
@@ -279,7 +280,8 @@ export class ReportService {
       { header: "EMPCODE", key: "empCode", width: 15 },
       { header: "APPLICATION NO", key: "applicationNo", width: 20 },
       { header: "CLIENT EMP ID", key: "clientEmpId", width: 15 },
-      { header: "EMP NAME", key: "empName", width: 30 },
+      { header: "Name", key: "firstName", width: 30 },
+      { header: "Surname", key: "surname", width: 30 },
       { header: "F/H NAME", key: "fhName", width: 30 },
       { header: "MOTHER NAME", key: "motherName", width: 20 },
       { header: "STATUS", key: "status", width: 15 },
@@ -460,7 +462,8 @@ export class ReportService {
         empCode: emp.employeeCode || "",
         applicationNo: emp.id || "",
         clientEmpId: "",
-        empName: `${emp.firstName} ${emp.surname}`.trim(),
+        firstName: emp.firstName || "",
+        surname: emp.surname || "",
         fhName: emp.fatherName || "",
         motherName: "",
         status: emp.status || "",
