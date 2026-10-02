@@ -1,6 +1,7 @@
 import { prisma } from "../../config/prisma";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
+import { env } from "../../config/env";
 
 export interface ReportFilters {
   day?: string;
@@ -467,7 +468,14 @@ export class ReportService {
         status1: emp.status || "",
         gender: emp.gender || "",
         jobType: "",
-        localAdd1: emp.currentAddress || "",
+        localAdd1: [
+          emp.currentAddress,
+          emp.currentCity,
+          emp.currentState,
+          emp.currentPinCode,
+        ]
+          .filter(Boolean)
+          .join(", "),
         currCity: emp.currentCity || "",
         currState: emp.currentState || "",
         localPincode: emp.currentPinCode || "",
@@ -496,7 +504,7 @@ export class ReportService {
           emp.documents && emp.documents.length > 0
             ? {
                 text: "View All Documents",
-                hyperlink: `${baseUrl}/employee/${emp.id}/documents/all/merged`,
+                hyperlink: `${env.CORS_ORIGIN}/employees/${emp.id}`,
               }
             : "Not Uploaded",
         status2: emp.status || "",
