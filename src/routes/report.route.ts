@@ -6,7 +6,8 @@ import {
   getReportEmployeeDetail, 
   exportMobileExcel,
   downloadReportDocument,
-  downloadBulkPdf
+  downloadBulkPdf,
+  downloadAllReportDocuments // <-- 1. Import the new controller
 } from '../controllers/report.controller';
 import { authenticateAdmin } from '../middleware/auth.middleware';
 
@@ -16,12 +17,15 @@ const router = Router();
 router.get('/export/excel', authenticateAdmin, exportExcel);
 router.get('/employee/:id/pdf', authenticateAdmin, downloadPdf);
 
-// New isolated mobile report endpoints
+// Existing public mobile/report endpoints
 router.get('/reports/employees', getReportEmployees);
 router.get('/reports/employee/:id', getReportEmployeeDetail);
 router.get('/reports/export/excel', exportMobileExcel);
-// Add this single line to your existing route definitions
 router.get('/reports/document/:docId/download', downloadReportDocument);
+
+// <-- 2. Add the new public ALL documents endpoint
+router.get('/reports/document/:docId/all/download', downloadAllReportDocuments); 
+
 router.get('/export/pdf/bulk', authenticateAdmin, downloadBulkPdf);
 
 export default router;

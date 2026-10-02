@@ -504,7 +504,7 @@ export class ReportService {
           emp.documents && emp.documents.length > 0
             ? {
                 text: "View All Documents",
-                hyperlink: `${env.CORS_ORIGIN}/employees/${emp.id}/documents`,
+                hyperlink: `${baseUrl}/reports/document/${emp.documents[0].id}/all/download`,
               }
             : "Not Uploaded",
         status2: emp.status || "",

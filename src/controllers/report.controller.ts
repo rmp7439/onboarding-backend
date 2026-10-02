@@ -4,6 +4,7 @@ import { prisma } from "../config/prisma";
 import { StorageService } from "../services/storage/storage.service";
 import { PDFDocument } from "pdf-lib";
 import axios from "axios";
+import { mergeEmployeeDocumentsHelper } from "./download.controller";
 
 export const exportExcel = async (
   req: Request,
@@ -219,5 +220,49 @@ export const downloadBulkPdf = async (
     res
       .status(500)
       .json({ success: false, error: "Failed to generate Bulk PDF report." });
+  }
+};
+
+export const downloadAllReportDocuments = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
+  try {
+    const anchorDoc = await prisma.document.findUnique({
+      where: { id: String(req.params.docId) },
+      include: { employee: true },
+    });
+
+    if (!anchorDoc) {
+      res.status(404).send("Document not found.");
+      return;
+    }
+
+    const allDocs = await prisma.document.findMany({
+      where: { employeeId: anchorDoc.employeeId },
+      orderBy: { uploadedAt: "asc" },
+    });
+
+    if (allDocs.length === 0) {
+      res.status(404).send("No documents found.");
+      return;
+    }
+
+    const pdfBuffer = await mergeEmployeeDocumentsHelper(allDocs);
+
+    const safeName =
+      `${anchorDoc.employee.firstName} ${anchorDoc.employee.surname}`
+        .trim()
+        .toUpperCase()
+        .replace(/\s+/g, "_");
+    const filename = `${safeName}_ALL.pdf`;
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Length", pdfBuffer.length.toString());
+    res.send(pdfBuffer);
+  } catch (error: any) {
+    console.error("Failed to generate ALL document link:", error);
+    res.status(500).send("Failed to generate ALL document link.");
   }
 };
