@@ -454,7 +454,9 @@ export class ReportService {
         gateNo: "",
         motherName: emp.motherName || "",
         ppNo: "",
-        permanentAdd1: emp.permanentAddress || "",
+        permanentAdd1: [emp.permanentAddress, emp.city, emp.state, emp.pinCode]
+          .filter(Boolean)
+          .join(", "),
         permCity: emp.city || "",
         permState: emp.state || "",
         permanentPincode: emp.pinCode || "",
