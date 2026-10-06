@@ -266,3 +266,49 @@ export const downloadAllReportDocuments = async (
     res.status(500).send("Failed to generate ALL document link.");
   }
 };
+
+export const exportUpdatesExcel = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const filters = req.query;
+    const baseUrl = `${req.protocol}://${req.get("host")}/api`;
+    const buffer = await ReportService.exportUpdatesExcel(filters, baseUrl);
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="Update_Requests_${new Date().toISOString().split("T")[0]}.xlsx"`);
+    res.send(buffer);
+  } catch (error: any) { res.status(500).json({ success: false, error: "Failed to generate Excel report." }); }
+};
+
+export const getReportUpdates = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const filters = req.query;
+    const updates = await ReportService.getFilteredUpdateRequests(filters);
+    res.status(200).json({ success: true, data: updates });
+  } catch (error: any) { res.status(500).json({ success: false, error: "Failed to fetch update requests." }); }
+};
+
+export const downloadUpdatePdf = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    const baseUrl = `${req.protocol}://${req.get("host")}/api`;
+    const buffer = await ReportService.generateUpdatePdf(id, baseUrl);
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="Update_Request_${id}.pdf"`);
+    res.send(buffer);
+  } catch (error: any) {
+    res.status(error?.message?.includes("not found") ? 404 : 500).json({ success: false, error: error.message });
+  }
+};
+
+export const downloadUpdatesBulkPdf = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const filters = req.query;
+    const baseUrl = `${req.protocol}://${req.get("host")}/api`;
+    const buffer = await ReportService.generateUpdatesBulkPdf(filters, baseUrl);
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="Update_Requests_Bulk.pdf"`);
+    res.send(buffer);
+  } catch (error: any) { res.status(500).json({ success: false, error: "Failed to generate Bulk PDF report." }); }
+};

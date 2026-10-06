@@ -1,7 +1,6 @@
 import { prisma } from "../../config/prisma";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
-import { env } from "../../config/env";
 
 export interface ReportFilters {
   day?: string;
@@ -32,25 +31,27 @@ async function buildReportFilter(filters: ReportFilters) {
       const month = parseInt(filters.month, 10) - 1;
       if (filters.day) {
         const day = parseInt(filters.day, 10);
-        where.joiningDate = {
-          gte: new Date(year, month, day),
-          lt: new Date(year, month, day + 1),
-        };
+        where.joiningDate = { gte: new Date(year, month, day), lt: new Date(year, month, day + 1) };
       } else {
-        where.joiningDate = {
-          gte: new Date(year, month, 1),
-          lt: new Date(year, month + 1, 1),
-        };
+        where.joiningDate = { gte: new Date(year, month, 1), lt: new Date(year, month + 1, 1) };
       }
     } else {
-      where.joiningDate = {
-        gte: new Date(year, 0, 1),
-        lt: new Date(year + 1, 0, 1),
-      };
+      where.joiningDate = { gte: new Date(year, 0, 1), lt: new Date(year + 1, 0, 1) };
     }
   }
 
-  if (filters.unit) {
+  if (filters.unit && filters.userId) {
+    const user = await prisma.user.findUnique({
+      where: { id: filters.userId },
+      include: { units: { include: { unit: true } } },
+    });
+    const userUnits = user?.units.map((u) => u.unit.name) || [];
+    if (userUnits.includes(filters.unit)) {
+      where.unit = filters.unit;
+    } else {
+      where.unit = "INVALID_INTERSECTION";
+    }
+  } else if (filters.unit) {
     where.unit = filters.unit;
   } else if (filters.userId) {
     const user = await prisma.user.findUnique({
@@ -58,8 +59,7 @@ async function buildReportFilter(filters: ReportFilters) {
       include: { units: { include: { unit: true } } },
     });
     if (user && user.units.length > 0) {
-      const userUnits = user.units.map((u) => u.unit.name);
-      where.unit = { in: userUnits };
+      where.unit = { in: user.units.map((u) => u.unit.name) };
     } else {
       where.unit = { in: [] };
     }
@@ -68,57 +68,74 @@ async function buildReportFilter(filters: ReportFilters) {
   return where;
 }
 
-function renderEmployeeProfileLayout(
-  doc: typeof PDFDocument,
-  employee: any,
-  baseUrl: string,
-) {
-  doc.fontSize(20).text("Employee Profile", { align: "center" });
-  doc.moveDown();
+async function buildUpdateRequestFilter(filters: ReportFilters) {
+  const where: any = {};
 
-  doc
-    .fontSize(12)
-    .font("Helvetica-Bold")
+  if (filters.year) {
+    const year = parseInt(filters.year, 10);
+    if (filters.month) {
+      const month = parseInt(filters.month, 10) - 1;
+      if (filters.day) {
+        const day = parseInt(filters.day, 10);
+        where.createdAt = { gte: new Date(year, month, day), lt: new Date(year, month, day + 1) };
+      } else {
+        where.createdAt = { gte: new Date(year, month, 1), lt: new Date(year, month + 1, 1) };
+      }
+    } else {
+      where.createdAt = { gte: new Date(year, 0, 1), lt: new Date(year + 1, 0, 1) };
+    }
+  }
+
+  if (filters.unit && filters.userId) {
+    const user = await prisma.user.findUnique({
+      where: { id: filters.userId },
+      include: { units: { include: { unit: true } } },
+    });
+    const userUnits = user?.units.map((u) => u.unit.name) || [];
+    if (userUnits.includes(filters.unit)) {
+      where.Employee = { unit: filters.unit };
+    } else {
+      where.Employee = { unit: "INVALID_INTERSECTION" };
+    }
+  } else if (filters.unit) {
+    where.Employee = { unit: filters.unit };
+  } else if (filters.userId) {
+    const user = await prisma.user.findUnique({
+      where: { id: filters.userId },
+      include: { units: { include: { unit: true } } },
+    });
+    if (user && user.units.length > 0) {
+      where.Employee = { unit: { in: user.units.map((u) => u.unit.name) } };
+    } else {
+      where.Employee = { unit: { in: [] } };
+    }
+  }
+
+  return where;
+}
+
+function renderEmployeeProfileLayout(doc: typeof PDFDocument | any, employee: any, baseUrl: string) {
+  doc.fontSize(20).text("Employee Profile", { align: "center" }).moveDown();
+  doc.fontSize(12).font("Helvetica-Bold")
     .text(`Employee Code: ${employee.employeeCode || "PENDING ASSIGNMENT"}`)
-    .text(`Status: ${employee.status}`);
-  doc.moveDown();
+    .text(`Status: ${employee.status}`).moveDown();
 
   const addSection = (title: string, data: Record<string, any>) => {
-    if (doc.y > doc.page.height - 100) {
-      doc.addPage();
-    }
-
-    doc.fontSize(14).font("Helvetica-Bold").fillColor("#2563eb").text(title);
-    doc.moveDown(0.5);
+    if (doc.y > doc.page.height - 100) doc.addPage();
+    doc.fontSize(14).font("Helvetica-Bold").fillColor("#2563eb").text(title).moveDown(0.5);
     doc.fontSize(10).font("Helvetica").fillColor("#000000");
 
     Object.entries(data).forEach(([key, value]) => {
       const text = `${value || "N/A"}`;
       const options = { continued: false, width: doc.page.width - 150 };
       const height = doc.heightOfString(`${key}: ${text}`, options);
-
-      if (doc.y + height > doc.page.height - 50) {
-        doc.addPage();
-      }
-
-      doc
-        .font("Helvetica-Bold")
-        .text(`${key}: `, { continued: true })
-        .font("Helvetica")
-        .text(text, options);
+      if (doc.y + height > doc.page.height - 50) doc.addPage();
+      doc.font("Helvetica-Bold").text(`${key}: `, { continued: true }).font("Helvetica").text(text, options);
     });
     doc.moveDown();
   };
 
-  const formatEnum = (str: string | null) => {
-    if (!str) return "N/A";
-    return str
-      .replace(/_/g, " ")
-      .replace(
-        /\w\S*/g,
-        (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase(),
-      );
-  };
+  const formatEnum = (str: string | null) => str ? str.replace(/_/g, " ").replace(/\w\S*/g, (t) => t.charAt(0).toUpperCase() + t.substr(1).toLowerCase()) : "N/A";
 
   addSection("Personal Details", {
     "Name as per Aadhaar": employee.firstName,
@@ -173,105 +190,70 @@ function renderEmployeeProfileLayout(
     "Mobile Number": employee.nomineeMobile,
   });
 
-  if (doc.y > doc.page.height - 150) {
-    doc.addPage();
-  }
-
-  doc
-    .fontSize(14)
-    .font("Helvetica-Bold")
-    .fillColor("#2563eb")
-    .text("Uploaded Documents");
-  doc.moveDown(0.5);
+  if (doc.y > doc.page.height - 150) doc.addPage();
+  doc.fontSize(14).font("Helvetica-Bold").fillColor("#2563eb").text("Uploaded Documents").moveDown(0.5);
 
   DOC_TYPES.forEach((dt, index) => {
-    if (doc.y > doc.page.height - 50) {
-      doc.addPage();
-    }
-
+    if (doc.y > doc.page.height - 50) doc.addPage();
     const docItem = employee.documents.find((d: any) => d.type === dt.type);
-
-    doc
-      .fontSize(10)
-      .font("Helvetica")
-      .fillColor("#000000")
-      .text(`${index + 1}. ${dt.label}: `, { continued: true });
-
+    doc.fontSize(10).font("Helvetica").fillColor("#000000").text(`${index + 1}. ${dt.label}: `, { continued: true });
     if (docItem) {
-      const url = `${baseUrl}/reports/document/${docItem.id}/download`;
-      doc.fillColor("#2563eb").text(`View ${dt.label}`, {
-        link: url,
-        underline: true,
-      });
+      doc.fillColor("#2563eb").text(`View ${dt.label}`, { link: `${baseUrl}/reports/document/${docItem.id}/download`, underline: true });
     } else {
-      doc.fillColor("#6b7280").text("Not Uploaded", {
-        underline: false,
-      });
+      doc.fillColor("#6b7280").text("Not Uploaded", { underline: false });
     }
   });
+}
+
+function renderUpdateRequestLayout(doc: any, req: any) {
+  doc.fontSize(20).text("Update Request Report", { align: "center" }).moveDown();
+
+  doc.fontSize(12).font("Helvetica-Bold")
+     .text(`Request ID: `, { continued: true }).font("Helvetica").text(req.id)
+     .font("Helvetica-Bold").text(`Employee Code: `, { continued: true }).font("Helvetica").text(req.employeeCode || "Pending")
+     .font("Helvetica-Bold").text(`Employee Name: `, { continued: true }).font("Helvetica").text(`${req.firstName} ${req.surname}`)
+     .font("Helvetica-Bold").text(`Unit: `, { continued: true }).font("Helvetica").text(req.Employee?.unit || 'N/A')
+     .font("Helvetica-Bold").text(`Status: `, { continued: true }).font("Helvetica").text(req.status)
+     .font("Helvetica-Bold").text(`Category: `, { continued: true }).font("Helvetica").text(req.updateCategory.replace(/_/g, ' '))
+     .font("Helvetica-Bold").text(`Submitted On: `, { continued: true }).font("Helvetica").text(req.createdAt.toISOString().replace('T', ' ').substring(0, 19)).moveDown();
+
+  doc.fontSize(14).font("Helvetica-Bold").fillColor("#2563eb").text("Requested Changes").moveDown(0.5);
+  doc.fontSize(10).font("Helvetica").fillColor("#000000");
+
+  if (req.updateData) {
+    Object.entries(req.updateData).forEach(([key, value]) => {
+      if (key === 'description' && !value) return;
+      doc.font("Helvetica-Bold").text(`${key}: `, { continued: true }).font("Helvetica").text(`${value || 'N/A'}`);
+    });
+  }
 }
 
 export class ReportService {
   static async getFilteredEmployees(filters: ReportFilters) {
     const where = await buildReportFilter(filters);
-
     return prisma.employee.findMany({
-      where,
-      orderBy: { joiningDate: "desc" },
-      select: {
-        id: true,
-        firstName: true,
-        surname: true,
-        employeeCode: true,
-        joiningDate: true,
-        documents: { select: { id: true, type: true } },
-      },
+      where, orderBy: { joiningDate: "desc" },
+      select: { id: true, firstName: true, surname: true, employeeCode: true, joiningDate: true, documents: { select: { id: true, type: true } } },
     });
   }
 
   static async getReportEmployeeDetail(id: string) {
     const employee = await prisma.employee.findUnique({
       where: { id },
-      select: {
-        id: true,
-        firstName: true,
-        surname: true,
-        fatherName: true,
-        husbandName: true,
-        mobile: true,
-        employeeCode: true,
-        joiningDate: true,
-        uploadedAt: true,
-        documents: { select: { id: true, type: true } },
-      },
+      select: { id: true, firstName: true, surname: true, fatherName: true, husbandName: true, mobile: true, employeeCode: true, joiningDate: true, uploadedAt: true, documents: { select: { id: true, type: true } } },
     });
     if (!employee) throw new Error("Employee not found in reports database.");
     return employee;
   }
 
-  static async exportExcel(
-    filters: ReportFilters,
-    baseUrl: string,
-  ): Promise<Buffer> {
+  static async exportExcel(filters: ReportFilters, baseUrl: string): Promise<Buffer> {
     const where = await buildReportFilter(filters);
-    const employees = await prisma.employee.findMany({
-      where,
-      orderBy: { uploadedAt: "desc" },
-      include: { documents: true },
-    });
+    const employees = await prisma.employee.findMany({ where, orderBy: { uploadedAt: "desc" }, include: { documents: true } });
 
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet("Employees");
 
-    // Helper to safely convert UTC dates to localized Excel-native Date cells without off-by-one errors
-    const getExcelSafeDate = (dateObj: Date | null | undefined) => {
-      if (!dateObj) return "";
-      return new Date(
-        dateObj.getUTCFullYear(),
-        dateObj.getUTCMonth(),
-        dateObj.getUTCDate(),
-      );
-    };
+    const getExcelSafeDate = (dateObj: Date | null | undefined) => dateObj ? new Date(dateObj.getUTCFullYear(), dateObj.getUTCMonth(), dateObj.getUTCDate()) : "";
 
     worksheet.columns = [
       { header: "EMPCODE", key: "empCode", width: 15 },
@@ -299,11 +281,7 @@ export class ReportService {
       { header: "PERMANENT ADD CITY", key: "permCity", width: 20 },
       { header: "PERMANENT ADD STATE", key: "permState", width: 20 },
       { header: "PERMANENT ADD PINCODE", key: "permanentPincode", width: 15 },
-      {
-        header: "PHYSICALLY FORM RECEIVED OR NOT",
-        key: "physicallyForm",
-        width: 30,
-      },
+      { header: "PHYSICALLY FORM RECEIVED OR NOT", key: "physicallyForm", width: 30 },
       { header: "REMARK", key: "remark", width: 20 },
       { header: "MEDICAL REPORT", key: "medicalReport", width: 20 },
       { header: "POLICE VERIFICATION", key: "policeVerification", width: 20 },
@@ -316,19 +294,10 @@ export class ReportService {
       { header: "LOCAL ADD PINCODE", key: "localPincode", width: 15 },
       { header: "Nominee Name", key: "nomineeName", width: 25 },
       { header: "Nominee Relationship", key: "nomineeRelation", width: 20 },
-      {
-        header: "Nominee DOB",
-        key: "nomineeDob",
-        width: 15,
-        style: { numFmt: "dd/mm/yyyy" },
-      },
+      { header: "Nominee DOB", key: "nomineeDob", width: 15, style: { numFmt: "dd/mm/yyyy" } },
       { header: "Nominee Mobile Number", key: "nomineeMobile", width: 20 },
       { header: "Nominee Percentage", key: "nomineePercentage", width: 20 },
-      {
-        header: "PERMANENT ADD POLICE STATION",
-        key: "policeStation",
-        width: 20,
-      },
+      { header: "PERMANENT ADD POLICE STATION", key: "policeStation", width: 20 },
       { header: "Driving Licence Number", key: "drivingLicence", width: 20 },
       { header: "Highest Education", key: "education", width: 20 },
       { header: "Marital Status", key: "maritalStatus", width: 15 },
@@ -365,8 +334,8 @@ export class ReportService {
       { header: "EMP CAT CODE", key: "empCatCode", width: 15 },
       { header: "CompID", key: "compId", width: 15 },
       { header: "Error", key: "error", width: 10 },
+      { header: "APPLICATION DATE", key: "applicationDate", width: 20, style: { numFmt: "dd/mm/yyyy hh:mm:ss" } },
     ];
-
     worksheet.getRow(1).font = { bold: true };
 
     const excelDocMappings = [
@@ -385,227 +354,156 @@ export class ReportService {
       { type: "FORM", slotId: "form_3", linkText: "Form 3" },
     ];
 
-    const getDocHyperlink = (
-      docs: any[],
-      type: string,
-      label: string,
-      slotId?: string,
-    ) => {
+    const getDocHyperlink = (docs: any[], type: string, label: string, slotId?: string) => {
       const matchedDocs = docs.filter((d) => d.type === type);
       let doc;
-
       if (slotId) {
-        doc = matchedDocs.find((d) =>
-          d.originalFilename
-            .toUpperCase()
-            .includes(`_${slotId.toUpperCase()}_`),
-        );
+        doc = matchedDocs.find((d) => d.originalFilename.toUpperCase().includes(`_${slotId.toUpperCase()}_`));
         if (!doc) {
-          const legacyDocs = matchedDocs.filter(
-            (d) => !/_FORM_[123]_|_OTHERS_[123]_/i.test(d.originalFilename),
-          );
-          legacyDocs.sort(
-            (a, b) =>
-              new Date(a.uploadedAt).getTime() -
-              new Date(b.uploadedAt).getTime(),
-          );
-          const index = slotId.endsWith("1")
-            ? 0
-            : slotId.endsWith("2")
-              ? 1
-              : slotId.endsWith("3")
-                ? 2
-                : -1;
+          const legacyDocs = matchedDocs.filter((d) => !/_FORM_[123]_|_OTHERS_[123]_/i.test(d.originalFilename));
+          legacyDocs.sort((a, b) => new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime());
+          const index = slotId.endsWith("1") ? 0 : slotId.endsWith("2") ? 1 : slotId.endsWith("3") ? 2 : -1;
           doc = legacyDocs[index];
         }
-      } else {
-        doc = matchedDocs[0];
-      }
-
-      if (doc) {
-        return {
-          text: `View ${label}`,
-          hyperlink: `${baseUrl}/reports/document/${doc.id}/download`,
-        };
-      }
-
+      } else { doc = matchedDocs[0]; }
+      if (doc) return { text: `View ${label}`, hyperlink: `${baseUrl}/reports/document/${doc.id}/download` };
       return "Not Uploaded";
     };
 
     employees.forEach((emp) => {
       const rowData: any = {
-        empCode: emp.employeeCode || "",
-        doj: getExcelSafeDate(emp.joiningDate),
-        unit: emp.unit || "",
-        firstName: emp.firstName || "",
-        fhName: emp.fatherName || "",
-        dob: getExcelSafeDate(emp.dateOfBirth),
-        age: "",
-        aadhaarNo: emp.aadhaar || "",
-        panNo: emp.pan || "",
-        pfNumber: "",
-        uanNo: emp.uan || "",
-        esiNo: emp.esic || "",
-        mobile: emp.mobile || "",
-        accountHolderName: emp.accountHolderName || "",
-        accountNo: emp.accountNumber || "",
-        ifscCode: emp.ifsc || "",
-        bankName: emp.bankName || "",
-        micrCode: emp.micr || "",
-        gateNo: "",
-        motherName: emp.motherName || "",
-        ppNo: "",
-        permanentAdd1: [emp.permanentAddress, emp.city, emp.state, emp.pinCode]
-          .filter(Boolean)
-          .join(", "),
-        permCity: emp.city || "",
-        permState: emp.state || "",
-        permanentPincode: emp.pinCode || "",
-        physicallyForm: "",
-        remark: "",
-        medicalReport: "",
-        policeVerification: "",
-        status1: emp.status || "",
-        gender: emp.gender || "",
-        jobType: "",
-        localAdd1: [
-          emp.currentAddress,
-          emp.currentCity,
-          emp.currentState,
-          emp.currentPinCode,
-        ]
-          .filter(Boolean)
-          .join(", "),
-        currCity: emp.currentCity || "",
-        currState: emp.currentState || "",
-        localPincode: emp.currentPinCode || "",
-        nomineeName: emp.nomineeName || "",
-        nomineeRelation: emp.nomineeRelation || "",
-        nomineeDob: "",
-        nomineeMobile: emp.nomineeMobile || "",
-        nomineePercentage: 100,
-        policeStation: emp.permanentPoliceStation || "",
-        drivingLicence: emp.drivingLicence || "",
-        education: emp.education
-          ? emp.education
-              .replace(/_/g, " ")
-              .replace(
-                /\w\S*/g,
-                (txt) =>
-                  txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase(),
-              )
-          : "",
-        maritalStatus: emp.maritalStatus
-          ? emp.maritalStatus.charAt(0).toUpperCase() +
-            emp.maritalStatus.slice(1).toLowerCase()
-          : "",
-        aadhaarStateCode: "",
-        doc_ALL:
-          emp.documents && emp.documents.length > 0
-            ? {
-                text: "View All Documents",
-                hyperlink: `${baseUrl}/reports/document/${emp.documents[0].id}/all/download`,
-              }
-            : "Not Uploaded",
-        status2: emp.status || "",
-        additionalCol1: "Processed",
-        applicationNo: emp.id || "",
-        clientEmpId: "",
-        bankCode: "",
-        payMode: "",
-        weeklyOff: "",
-        pfDed: "",
-        esiDed: "",
-        lwfDed: "",
-        ptaxDed: "",
-        clientCode: "",
-        unitCode: "",
-        deptCode: "",
-        designationCode: "",
-        empCatCode: "",
-        compId: "",
-        error: "",
+        empCode: emp.employeeCode || "", doj: getExcelSafeDate(emp.joiningDate), unit: emp.unit || "", firstName: emp.firstName || "",
+        fhName: emp.fatherName || "", dob: getExcelSafeDate(emp.dateOfBirth), age: "", aadhaarNo: emp.aadhaar || "",
+        panNo: emp.pan || "", pfNumber: "", uanNo: emp.uan || "", esiNo: emp.esic || "", mobile: emp.mobile || "",
+        accountHolderName: emp.accountHolderName || "", accountNo: emp.accountNumber || "", ifscCode: emp.ifsc || "",
+        bankName: emp.bankName || "", micrCode: emp.micr || "", gateNo: "", motherName: emp.motherName || "", ppNo: "",
+        permanentAdd1: [emp.permanentAddress, emp.city, emp.state, emp.pinCode].filter(Boolean).join(", "),
+        permCity: emp.city || "", permState: emp.state || "", permanentPincode: emp.pinCode || "", physicallyForm: "", remark: "",
+        medicalReport: "", policeVerification: "", status1: emp.status || "", gender: emp.gender || "", jobType: "",
+        localAdd1: [emp.currentAddress, emp.currentCity, emp.currentState, emp.currentPinCode].filter(Boolean).join(", "),
+        currCity: emp.currentCity || "", currState: emp.currentState || "", localPincode: emp.currentPinCode || "",
+        nomineeName: emp.nomineeName || "", nomineeRelation: emp.nomineeRelation || "", nomineeDob: "", nomineeMobile: emp.nomineeMobile || "",
+        nomineePercentage: 100, policeStation: emp.permanentPoliceStation || "", drivingLicence: emp.drivingLicence || "",
+        education: emp.education ? emp.education.replace(/_/g, " ").replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase()) : "",
+        maritalStatus: emp.maritalStatus ? emp.maritalStatus.charAt(0).toUpperCase() + emp.maritalStatus.slice(1).toLowerCase() : "",
+        aadhaarStateCode: "", doc_ALL: emp.documents && emp.documents.length > 0 ? { text: "View All Documents", hyperlink: `${baseUrl}/reports/document/${emp.documents[0].id}/all/download` } : "Not Uploaded",
+        status2: emp.status || "", additionalCol1: "Processed", applicationNo: emp.id || "", clientEmpId: "", bankCode: "", payMode: "", weeklyOff: "",
+        pfDed: "", esiDed: "", lwfDed: "", ptaxDed: "", clientCode: "", unitCode: "", deptCode: "", designationCode: "", empCatCode: "",
+        compId: "", error: "", applicationDate: emp.uploadedAt ? new Date(emp.uploadedAt) : ""
       };
-
       excelDocMappings.forEach((dt) => {
-        const key = dt.slotId
-          ? `doc_${dt.type}_${dt.slotId}`
-          : `doc_${dt.type}`;
-        rowData[key] = getDocHyperlink(
-          emp.documents,
-          dt.type,
-          dt.linkText,
-          dt.slotId,
-        );
+        const key = dt.slotId ? `doc_${dt.type}_${dt.slotId}` : `doc_${dt.type}`;
+        rowData[key] = getDocHyperlink(emp.documents, dt.type, dt.linkText, dt.slotId);
       });
-
       worksheet.addRow(rowData);
+    });
+    const buffer = await workbook.xlsx.writeBuffer();
+    return Buffer.from(buffer as ArrayBuffer);
+  }
+
+  static async generateEmployeePdf(employeeId: string, baseUrl: string): Promise<Buffer> {
+    const employee = await prisma.employee.findUnique({ where: { id: employeeId }, include: { documents: true } });
+    if (!employee) throw new Error("Employee not found.");
+    return new Promise((resolve, reject) => {
+      try {
+        const doc = new PDFDocument({ margin: 50, size: "A4" });
+        const buffers: Buffer[] = [];
+        doc.on("data", buffers.push.bind(buffers));
+        doc.on("end", () => resolve(Buffer.concat(buffers)));
+        renderEmployeeProfileLayout(doc, employee, baseUrl);
+        doc.end();
+      } catch (error) { reject(error); }
+    });
+  }
+
+  static async generateBulkPdf(filters: ReportFilters, baseUrl: string): Promise<Buffer> {
+    const where = await buildReportFilter(filters);
+    const employees = await prisma.employee.findMany({ where, orderBy: { joiningDate: "desc" }, include: { documents: true } });
+    if (!employees.length) throw new Error("No employees found for the selected filters.");
+    return new Promise((resolve, reject) => {
+      try {
+        const doc = new PDFDocument({ margin: 50, size: "A4" });
+        const buffers: Buffer[] = [];
+        doc.on("data", buffers.push.bind(buffers));
+        doc.on("end", () => resolve(Buffer.concat(buffers)));
+        employees.forEach((employee, index) => {
+          if (index > 0) doc.addPage();
+          renderEmployeeProfileLayout(doc, employee, baseUrl);
+        });
+        doc.end();
+      } catch (error) { reject(error); }
+    });
+  }
+
+  static async getFilteredUpdateRequests(filters: ReportFilters) {
+    const where = await buildUpdateRequestFilter(filters);
+    return prisma.updateRequest.findMany({
+      where, orderBy: { createdAt: "desc" },
+      select: { id: true, firstName: true, surname: true, employeeCode: true, updateCategory: true, status: true, createdAt: true }
+    });
+  }
+
+  static async exportUpdatesExcel(filters: ReportFilters, baseUrl: string): Promise<Buffer> {
+    const where = await buildUpdateRequestFilter(filters);
+    const requests = await prisma.updateRequest.findMany({ where, orderBy: { createdAt: 'desc' }, include: { Employee: true } });
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('Update Requests');
+
+    worksheet.columns = [
+      { header: 'UPDATE REQUEST ID', key: 'id', width: 20 },
+      { header: 'EMPLOYEE CODE', key: 'employeeCode', width: 15 },
+      { header: 'EMPLOYEE NAME', key: 'name', width: 30 },
+      { header: 'UPDATE CATEGORY', key: 'category', width: 25 },
+      { header: 'STATUS', key: 'status', width: 15 },
+      { header: 'SUBMITTED DATE', key: 'submittedDate', width: 20, style: { numFmt: 'dd/mm/yyyy hh:mm:ss' } },
+      { header: 'UNIT', key: 'unit', width: 20 },
+      { header: 'DETAILS', key: 'details', width: 50 },
+    ];
+    worksheet.getRow(1).font = { bold: true };
+
+    requests.forEach(req => {
+      worksheet.addRow({
+        id: req.id, employeeCode: req.employeeCode || '', name: `${req.firstName} ${req.surname}`.trim(),
+        category: req.updateCategory.replace(/_/g, ' '), status: req.status, submittedDate: req.createdAt,
+        unit: req.Employee?.unit || '', details: JSON.stringify(req.updateData),
+      });
     });
 
     const buffer = await workbook.xlsx.writeBuffer();
     return Buffer.from(buffer as ArrayBuffer);
   }
 
-  static async generateEmployeePdf(
-    employeeId: string,
-    baseUrl: string,
-  ): Promise<Buffer> {
-    const employee = await prisma.employee.findUnique({
-      where: { id: employeeId },
-      include: { documents: true },
-    });
-
-    if (!employee) throw new Error("Employee not found.");
-
+  static async generateUpdatePdf(id: string, baseUrl: string): Promise<Buffer> {
+    const req = await prisma.updateRequest.findUnique({ where: { id }, include: { Employee: true } });
+    if (!req) throw new Error("Update request not found.");
     return new Promise((resolve, reject) => {
       try {
         const doc = new PDFDocument({ margin: 50, size: "A4" });
         const buffers: Buffer[] = [];
-
         doc.on("data", buffers.push.bind(buffers));
         doc.on("end", () => resolve(Buffer.concat(buffers)));
-
-        renderEmployeeProfileLayout(doc, employee, baseUrl);
-
+        renderUpdateRequestLayout(doc, req);
         doc.end();
-      } catch (error) {
-        reject(error);
-      }
+      } catch (error) { reject(error); }
     });
   }
 
-  static async generateBulkPdf(
-    filters: ReportFilters,
-    baseUrl: string,
-  ): Promise<Buffer> {
-    const where = await buildReportFilter(filters);
-
-    const employees = await prisma.employee.findMany({
-      where,
-      orderBy: { joiningDate: "desc" },
-      include: { documents: true },
-    });
-
-    if (!employees.length)
-      throw new Error("No employees found for the selected filters.");
-
+  static async generateUpdatesBulkPdf(filters: ReportFilters, baseUrl: string): Promise<Buffer> {
+    const where = await buildUpdateRequestFilter(filters);
+    const requests = await prisma.updateRequest.findMany({ where, orderBy: { createdAt: "desc" }, include: { Employee: true } });
+    if (!requests.length) throw new Error("No update requests found for the selected filters.");
     return new Promise((resolve, reject) => {
       try {
         const doc = new PDFDocument({ margin: 50, size: "A4" });
         const buffers: Buffer[] = [];
-
         doc.on("data", buffers.push.bind(buffers));
         doc.on("end", () => resolve(Buffer.concat(buffers)));
-
-        employees.forEach((employee, index) => {
+        requests.forEach((req, index) => {
           if (index > 0) doc.addPage();
-          renderEmployeeProfileLayout(doc, employee, baseUrl);
+          renderUpdateRequestLayout(doc, req);
         });
-
         doc.end();
-      } catch (error) {
-        reject(error);
-      }
+      } catch (error) { reject(error); }
     });
   }
 }

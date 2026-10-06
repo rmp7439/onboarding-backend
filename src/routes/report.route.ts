@@ -7,7 +7,11 @@ import {
   exportMobileExcel,
   downloadReportDocument,
   downloadBulkPdf,
-  downloadAllReportDocuments // <-- 1. Import the new controller
+  downloadAllReportDocuments,
+  exportUpdatesExcel,
+  getReportUpdates,
+  downloadUpdatePdf,
+  downloadUpdatesBulkPdf
 } from '../controllers/report.controller';
 import { authenticateAdmin } from '../middleware/auth.middleware';
 
@@ -23,9 +27,14 @@ router.get('/reports/employee/:id', getReportEmployeeDetail);
 router.get('/reports/export/excel', exportMobileExcel);
 router.get('/reports/document/:docId/download', downloadReportDocument);
 
-// <-- 2. Add the new public ALL documents endpoint
+// Existing ALL documents endpoint
 router.get('/reports/document/:docId/all/download', downloadAllReportDocuments); 
 
 router.get('/export/pdf/bulk', authenticateAdmin, downloadBulkPdf);
+
+router.get('/export/excel/updates', authenticateAdmin, exportUpdatesExcel);
+router.get('/export/pdf/updates/bulk', authenticateAdmin, downloadUpdatesBulkPdf);
+router.get('/reports/updates/:id/pdf', authenticateAdmin, downloadUpdatePdf);
+router.get('/reports/updates', authenticateAdmin, getReportUpdates);
 
 export default router;
