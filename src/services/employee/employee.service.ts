@@ -169,6 +169,10 @@ export class EmployeeService {
       }
 
       employeeUpdateData.aadhaar = aadhaar.aadhaar;
+      employeeUpdateData.nameAsPerAadhaar = aadhaar.nameAsPerAadhaar;
+      employeeUpdateData.dob = aadhaar.dob;
+      employeeUpdateData.address = aadhaar.address;
+      
       changes.push({
         field: "aadhaar",
         old: employee.aadhaar,
