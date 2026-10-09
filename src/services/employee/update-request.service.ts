@@ -98,16 +98,11 @@ export class UpdateRequestAdminService {
         if (updateData.ifsc) employeeDataToUpdate.ifsc = updateData.ifsc;
         if (updateData.micr) employeeDataToUpdate.micr = updateData.micr;
       } else if (request.updateCategory === 'MOBILE_NUMBER') {
-        const existing = await tx.employee.findUnique({ where: { mobile: updateData.mobile } });
-        if (existing && existing.id !== request.employeeId) throw new Error("Mobile number already registered to another employee.");
         employeeDataToUpdate.mobile = updateData.mobile;
       } else if (request.updateCategory === 'AADHAR_DETAILS') {
-        const existing = await tx.employee.findUnique({ where: { aadhaar: updateData.aadhaar } });
-        if (existing && existing.id !== request.employeeId) throw new Error("Aadhaar already registered to another employee.");
         employeeDataToUpdate.aadhaar = updateData.aadhaar;
       }
 
-      // Safely apply changes to Employee if applicable
       if (Object.keys(employeeDataToUpdate).length > 0) {
         await tx.employee.update({
           where: { id: request.employeeId },
@@ -115,7 +110,6 @@ export class UpdateRequestAdminService {
         });
       }
 
-      // Migrate Documents from UpdateRequest to Official Employee Record
       const updateDocs = await tx.updateDocument.findMany({ where: { updateRequestId: id } });
       if (updateDocs.length > 0) {
         const typesToReplace = [...new Set(updateDocs.map(d => d.type))];
@@ -192,7 +186,6 @@ export class UpdateRequestAdminService {
       changes: [{ field: "correctionRemark", old: null, new: remark }]
     });
 
-    // Notify employee/supervisor
     PushService.sendNotification(
       returnedRequest.createdByUserId,
       "Update Request Returned",

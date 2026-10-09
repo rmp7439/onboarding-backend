@@ -62,9 +62,9 @@ model Employee {
   bloodGroup             BloodGroup
   dateOfBirth            DateTime
   joiningDate            DateTime
-  mobile                 String           @unique
-  aadhaar                String?          @unique
-  pan                    String?          @unique
+  mobile                 String
+  aadhaar                String?
+  pan                    String?
   uan                    String?
   esic                   String?
   permanentAddress       String

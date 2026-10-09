@@ -59,7 +59,7 @@ export class AuthService {
     }
 
     const token = jwt.sign(
-      { id: user.id, mobile: user.mobile, role: "SUPERVISOR" }, // Swapped "USER" for "SUPERVISOR"
+      { id: user.id, mobile: user.mobile, role: "SUPERVISOR" },
       env.JWT_SECRET,
       { expiresIn: "1d" },
     );
@@ -81,11 +81,17 @@ export class AuthService {
       throw new Error("Invalid OTP");
     }
 
-    const employee = await prisma.employee.findUnique({ where: { mobile } });
+    const employees = await prisma.employee.findMany({ where: { mobile } });
 
-    if (!employee) {
+    if (employees.length === 0) {
       throw new Error("No employee record found for this mobile number");
     }
+    
+    if (employees.length > 1) {
+      throw new Error("Multiple records found for this mobile number. Please contact administration for unambiguous login.");
+    }
+
+    const employee = employees[0];
 
     const token = jwt.sign(
       { id: employee.id, mobile: employee.mobile, role: "EMPLOYEE" },
@@ -104,7 +110,6 @@ export class AuthService {
     const adminCount = await prisma.admin.count();
 
     if (adminCount === 0) {
-      // Fresh database: Create the initial DEV owner account
       const password = process.env.DEFAULT_ADMIN_PASSWORD || "ChangeMe123!";
       const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -120,7 +125,6 @@ export class AuthService {
         "[AuthService] Initial DEV account created with username 'dev'.",
       );
     } else {
-      // Ensure at least one DEV account exists
       const devCount = await prisma.admin.count({ where: { role: "DEV" } });
 
       if (devCount === 0) {

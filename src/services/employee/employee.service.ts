@@ -28,29 +28,6 @@ export class EmployeeService {
         ? data.pan.trim()
         : null;
 
-    const orConditions: any[] = [{ mobile: data.mobile }];
-
-    if (data.aadhaar) {
-      orConditions.push({ aadhaar: data.aadhaar });
-    }
-
-    if (data.pan) {
-      orConditions.push({ pan: data.pan });
-    }
-
-    const existingEmployee = await prisma.employee.findFirst({
-      where: { OR: orConditions },
-    });
-
-    if (existingEmployee) {
-      if (existingEmployee.mobile === data.mobile)
-        throw new Error("Mobile number already registered.");
-      if (data.aadhaar && existingEmployee.aadhaar === data.aadhaar)
-        throw new Error("Aadhaar already registered.");
-      if (data.pan && existingEmployee.pan === data.pan)
-        throw new Error("PAN already registered.");
-    }
-
     if (
       !data.unit ||
       data.unit === "" ||
@@ -83,7 +60,6 @@ export class EmployeeService {
       },
     });
 
-    // Trigger Admin Notification Email (non-blocking)
     EmailService.sendAdminNotification(
       "New Onboarding Application Received",
       `You have received an application of ${newEmployee.firstName} ${newEmployee.surname} from ${newEmployee.unit} for your approval.`,
@@ -118,14 +94,6 @@ export class EmployeeService {
 
     if (!employee) throw new Error("Employee not found.");
 
-    if (
-      employee.firstName.trim().toLowerCase() !== firstName.trim().toLowerCase() ||
-      employee.surname.trim().toLowerCase() !== surname.trim().toLowerCase() ||
-      employee.fatherName.trim().toLowerCase() !== fatherName.trim().toLowerCase()
-    ) {
-      throw new Error("Employee identifying information does not match our records.");
-    }
-
     let updateType: any;
     let description: string | null = null;
     const employeeUpdateData: any = {};
@@ -144,13 +112,6 @@ export class EmployeeService {
       updateType = "MOBILE_NUMBER";
       if (!mobile.mobile) throw new Error("Mobile number is required.");
 
-      const existingMobile = await prisma.employee.findUnique({
-        where: { mobile: mobile.mobile },
-      });
-      if (existingMobile && existingMobile.id !== employee.id) {
-        throw new Error("Mobile number already registered to another employee.");
-      }
-
       employeeUpdateData.mobile = mobile.mobile;
       changes.push({
         field: "mobile",
@@ -160,13 +121,6 @@ export class EmployeeService {
     } else if (updateFor === "Aadhar Details") {
       updateType = "AADHAR_DETAILS";
       if (!aadhaar.aadhaar) throw new Error("Aadhaar number is required.");
-
-      const existingAadhaar = await prisma.employee.findUnique({
-        where: { aadhaar: aadhaar.aadhaar },
-      });
-      if (existingAadhaar && existingAadhaar.id !== employee.id) {
-        throw new Error("Aadhaar already registered to another employee.");
-      }
 
       employeeUpdateData.aadhaar = aadhaar.aadhaar;
       employeeUpdateData.nameAsPerAadhaar = aadhaar.nameAsPerAadhaar;
@@ -187,7 +141,6 @@ export class EmployeeService {
       throw new Error("Invalid update type.");
     }
 
-    // NEW FLOW: Create the UpdateRequest atomatically. Do NOT mutate Employee.
     const updateRequest = await prisma.$transaction(async (tx) => {
       return await tx.updateRequest.create({
         data: {
@@ -210,7 +163,6 @@ export class EmployeeService {
       });
     });
 
-    // Log the request creation, clarifying it's merely a submission.
     await ActivityLogService.logAction({
       action: `UPDATE_REQUEST_SUBMITTED`,
       actor,
@@ -222,7 +174,6 @@ export class EmployeeService {
       changes,
     });
 
-    // --- ADDED: Admin Email Notification ---
     EmailService.sendAdminNotification(
       `New Employee Update Request — ${employee.employeeCode || 'Pending'} — ${updateType.replace(/_/g, ' ')}`,
       `Employee Name: ${employee.firstName} ${employee.surname}\nEmployee Code: ${employee.employeeCode || 'Pending'}\nUpdate Type: ${updateType.replace(/_/g, ' ')}\nRequest ID: ${updateRequest.id}\nSubmitted At: ${new Date().toISOString()}\n\nPlease review this request in the Admin portal Updates section.`
@@ -298,7 +249,6 @@ export class EmployeeService {
     });
   }
 
-  // --- ADDED: Mobile endpoint to fetch returned/rejected updates ---
   static async getMyUpdateRequests(userId: string) {
     return prisma.updateRequest.findMany({
       where: { 
@@ -345,31 +295,6 @@ export class EmployeeService {
         typeof data.pan === "string" && data.pan.trim() !== ""
           ? data.pan.trim()
           : null;
-    }
-
-    const orConditions = [];
-    if (data.mobile && data.mobile !== employee.mobile)
-      orConditions.push({ mobile: data.mobile as string });
-
-    if (data.aadhaar && data.aadhaar !== employee.aadhaar)
-      orConditions.push({ aadhaar: data.aadhaar as string });
-
-    if (data.pan && data.pan !== employee.pan)
-      orConditions.push({ pan: data.pan as string });
-
-    if (orConditions.length > 0) {
-      const existing = await prisma.employee.findFirst({
-        where: { OR: orConditions },
-      });
-
-      if (existing) {
-        if (data.mobile && existing.mobile === data.mobile)
-          throw new Error("Mobile number already registered.");
-        if (data.aadhaar && existing.aadhaar === data.aadhaar)
-          throw new Error("Aadhaar already registered.");
-        if (data.pan && existing.pan === data.pan)
-          throw new Error("PAN already registered.");
-      }
     }
 
     const updateData: any = { ...data };
@@ -551,31 +476,6 @@ export class EmployeeService {
         typeof data.pan === "string" && data.pan.trim() !== ""
           ? data.pan.trim()
           : null;
-    }
-
-    const orConditions = [];
-    if (data.mobile && data.mobile !== employee.mobile)
-      orConditions.push({ mobile: data.mobile as string });
-
-    if (data.aadhaar && data.aadhaar !== employee.aadhaar)
-      orConditions.push({ aadhaar: data.aadhaar as string });
-
-    if (data.pan && data.pan !== employee.pan)
-      orConditions.push({ pan: data.pan as string });
-
-    if (orConditions.length > 0) {
-      const existing = await prisma.employee.findFirst({
-        where: { OR: orConditions },
-      });
-
-      if (existing) {
-        if (data.mobile && existing.mobile === data.mobile)
-          throw new Error("Mobile number already registered.");
-        if (data.aadhaar && existing.aadhaar === data.aadhaar)
-          throw new Error("Aadhaar already registered.");
-        if (data.pan && existing.pan === data.pan)
-          throw new Error("PAN already registered.");
-      }
     }
 
     const updateData: any = { ...data };
