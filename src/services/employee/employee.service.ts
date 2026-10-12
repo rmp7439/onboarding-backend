@@ -282,7 +282,7 @@ export class EmployeeService {
     id: string,
     data: Prisma.EmployeeUpdateInput,
   ): Promise<Employee> {
-    const employee = await this.getEmployeeById(id);
+    await this.getEmployeeById(id);
 
     if (data.aadhaar !== undefined) {
       data.aadhaar =

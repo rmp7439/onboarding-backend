@@ -81,17 +81,14 @@ export class AuthService {
       throw new Error("Invalid OTP");
     }
 
-    const employees = await prisma.employee.findMany({ where: { mobile } });
+    const employee = await prisma.employee.findFirst({ 
+      where: { mobile },
+      orderBy: { uploadedAt: 'desc' }
+    });
 
-    if (employees.length === 0) {
+    if (!employee) {
       throw new Error("No employee record found for this mobile number");
     }
-    
-    if (employees.length > 1) {
-      throw new Error("Multiple records found for this mobile number. Please contact administration for unambiguous login.");
-    }
-
-    const employee = employees[0];
 
     const token = jwt.sign(
       { id: employee.id, mobile: employee.mobile, role: "EMPLOYEE" },
