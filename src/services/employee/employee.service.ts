@@ -245,6 +245,7 @@ export class EmployeeService {
         uploadedAt: true,
         updatedAt: true,
         joiningDate: true,
+        rejectReason: true,
       },
     });
   }
