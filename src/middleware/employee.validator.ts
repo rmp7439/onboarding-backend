@@ -84,10 +84,21 @@ export const validateStatusUpdate = (req: Request, res: Response, next: NextFunc
 
 export const validateCodeUpdate = (req: Request, res: Response, next: NextFunction): void => {
   const { id, employeeCode } = req.body;
-  if (!id || !employeeCode) {
+  if (!id || typeof employeeCode !== 'string' || employeeCode.trim() === '') {
     res.status(400).json({ success: false, error: 'Employee ID and Employee Code are required' });
     return;
   }
+
+  const normalizedCode = employeeCode.trim().toUpperCase();
+  if (!/^[A-Z0-9-]{1,30}$/.test(normalizedCode)) {
+    res.status(400).json({
+      success: false,
+      error: 'Employee Code may only contain letters, numbers, and hyphens (max 30 characters).'
+    });
+    return;
+  }
+
+  req.body.employeeCode = normalizedCode;
   next();
 };
 

@@ -117,7 +117,10 @@ async function buildUpdateRequestFilter(filters: ReportFilters) {
 function renderEmployeeProfileLayout(doc: typeof PDFDocument | any, employee: any, baseUrl: string) {
   doc.fontSize(20).text("Employee Profile", { align: "center" }).moveDown();
   doc.fontSize(12).font("Helvetica-Bold")
+    .text(`Application ID: ${employee.id}`)
     .text(`Employee Code: ${employee.employeeCode || "PENDING ASSIGNMENT"}`)
+    .text(`Unit / Site: ${employee.unit || "N/A"}`)
+    .text(`Joining Date: ${employee.joiningDate ? employee.joiningDate.toISOString().split("T")[0] : "N/A"}`)
     .text(`Status: ${employee.status}`).moveDown();
 
   const addSection = (title: string, data: Record<string, any>) => {
@@ -210,9 +213,11 @@ function renderUpdateRequestLayout(doc: any, req: any) {
 
   doc.fontSize(12).font("Helvetica-Bold")
      .text(`Request ID: `, { continued: true }).font("Helvetica").text(req.id)
+     .font("Helvetica-Bold").text(`Application ID: `, { continued: true }).font("Helvetica").text(req.employeeId)
      .font("Helvetica-Bold").text(`Employee Code: `, { continued: true }).font("Helvetica").text(req.employeeCode || "Pending")
      .font("Helvetica-Bold").text(`Employee Name: `, { continued: true }).font("Helvetica").text(`${req.firstName} ${req.surname}`)
      .font("Helvetica-Bold").text(`Unit: `, { continued: true }).font("Helvetica").text(req.Employee?.unit || 'N/A')
+     .font("Helvetica-Bold").text(`Joining Date: `, { continued: true }).font("Helvetica").text(req.Employee?.joiningDate ? req.Employee.joiningDate.toISOString().split('T')[0] : 'N/A')
      .font("Helvetica-Bold").text(`Status: `, { continued: true }).font("Helvetica").text(req.status)
      .font("Helvetica-Bold").text(`Category: `, { continued: true }).font("Helvetica").text(req.updateCategory.replace(/_/g, ' '))
      .font("Helvetica-Bold").text(`Submitted On: `, { continued: true }).font("Helvetica").text(req.createdAt.toISOString().replace('T', ' ').substring(0, 19)).moveDown();
@@ -232,15 +237,38 @@ export class ReportService {
   static async getFilteredEmployees(filters: ReportFilters) {
     const where = await buildReportFilter(filters);
     return prisma.employee.findMany({
-      where, orderBy: { joiningDate: "desc" },
-      select: { id: true, firstName: true, surname: true, employeeCode: true, joiningDate: true, documents: { select: { id: true, type: true } } },
+      where,
+      orderBy: { joiningDate: "desc" },
+      select: {
+        id: true,
+        firstName: true,
+        surname: true,
+        employeeCode: true,
+        unit: true,
+        status: true,
+        joiningDate: true,
+        documents: { select: { id: true, type: true } },
+      },
     });
   }
 
   static async getReportEmployeeDetail(id: string) {
     const employee = await prisma.employee.findUnique({
       where: { id },
-      select: { id: true, firstName: true, surname: true, fatherName: true, husbandName: true, mobile: true, employeeCode: true, joiningDate: true, uploadedAt: true, documents: { select: { id: true, type: true } } },
+      select: {
+        id: true,
+        firstName: true,
+        surname: true,
+        fatherName: true,
+        husbandName: true,
+        mobile: true,
+        employeeCode: true,
+        unit: true,
+        status: true,
+        joiningDate: true,
+        uploadedAt: true,
+        documents: { select: { id: true, type: true } },
+      },
     });
     if (!employee) throw new Error("Employee not found in reports database.");
     return employee;
@@ -438,8 +466,19 @@ export class ReportService {
   static async getFilteredUpdateRequests(filters: ReportFilters) {
     const where = await buildUpdateRequestFilter(filters);
     return prisma.updateRequest.findMany({
-      where, orderBy: { createdAt: "desc" },
-      select: { id: true, firstName: true, surname: true, employeeCode: true, updateCategory: true, status: true, createdAt: true }
+      where,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        employeeId: true,
+        firstName: true,
+        surname: true,
+        employeeCode: true,
+        updateCategory: true,
+        status: true,
+        createdAt: true,
+        Employee: { select: { unit: true, joiningDate: true } },
+      },
     });
   }
 
@@ -451,21 +490,30 @@ export class ReportService {
 
     worksheet.columns = [
       { header: 'UPDATE REQUEST ID', key: 'id', width: 20 },
+      { header: 'APPLICATION ID', key: 'employeeId', width: 25 },
       { header: 'EMPLOYEE CODE', key: 'employeeCode', width: 15 },
       { header: 'EMPLOYEE NAME', key: 'name', width: 30 },
       { header: 'UPDATE CATEGORY', key: 'category', width: 25 },
       { header: 'STATUS', key: 'status', width: 15 },
       { header: 'SUBMITTED DATE', key: 'submittedDate', width: 20, style: { numFmt: 'dd/mm/yyyy hh:mm:ss' } },
       { header: 'UNIT', key: 'unit', width: 20 },
+      { header: 'DOJ', key: 'joiningDate', width: 15 },
       { header: 'DETAILS', key: 'details', width: 50 },
     ];
     worksheet.getRow(1).font = { bold: true };
 
     requests.forEach(req => {
       worksheet.addRow({
-        id: req.id, employeeCode: req.employeeCode || '', name: `${req.firstName} ${req.surname}`.trim(),
-        category: req.updateCategory.replace(/_/g, ' '), status: req.status, submittedDate: req.createdAt,
-        unit: req.Employee?.unit || '', details: JSON.stringify(req.updateData),
+        id: req.id,
+        employeeId: req.employeeId,
+        employeeCode: req.employeeCode || '',
+        name: `${req.firstName} ${req.surname}`.trim(),
+        category: req.updateCategory.replace(/_/g, ' '),
+        status: req.status,
+        submittedDate: req.createdAt,
+        unit: req.Employee?.unit || '',
+        joiningDate: req.Employee?.joiningDate ? req.Employee.joiningDate.toISOString().split('T')[0] : '',
+        details: JSON.stringify(req.updateData),
       });
     });
 

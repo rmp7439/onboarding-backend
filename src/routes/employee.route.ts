@@ -7,6 +7,7 @@ import {
   updateCode,
   getEmployeeProfile,
   searchEmployees,
+  getEmployeesByCode,
   returnForCorrection,
   updateEmployee,
   getMyApplications,
@@ -64,6 +65,17 @@ router.get(
     ROLES.SUPERVISOR,
   ) as RequestHandler,
   searchEmployees as RequestHandler,
+);
+router.get(
+  "/employees/by-code/:code",
+  authenticateToken as RequestHandler,
+  RequireRole(
+    ROLES.DEV,
+    ROLES.SUPER_ADMIN,
+    ROLES.ADMIN,
+    ROLES.SUPERVISOR,
+  ) as RequestHandler,
+  getEmployeesByCode as RequestHandler,
 );
 router.get(
   "/employee/profile/:id",

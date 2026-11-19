@@ -8,7 +8,17 @@ import { StorageService } from "../storage/storage.service";
 import { EmailService } from "../email/email.service";
 import { PushService } from "../notifications/push.service";
 import { logger } from "../../utils/logger";
+import { UserService } from "../user/user.service";
+import { AppError } from "../../utils/AppError";
 import crypto from "crypto";
+
+interface RequestUserContext {
+  id: string;
+  role: string;
+}
+
+const isSupervisorRole = (role?: string) =>
+  role === "SUPERVISOR" || role === "USER";
 
 type EmployeeWithRejectReason = Employee & {
   rejectReason?: string | null;
@@ -73,8 +83,65 @@ export class EmployeeService {
     return newEmployee;
   }
 
+  static async assertSupervisorAccess(
+    user: RequestUserContext | undefined,
+    unit: string | null | undefined,
+  ): Promise<void> {
+    if (!user || !isSupervisorRole(user.role)) return;
+    if (!unit) {
+      throw new AppError(
+        "Forbidden: You do not have access to this application.",
+        403,
+      );
+    }
+    const assignedUnits = await UserService.getUserUnitNames(user.id);
+    if (!assignedUnits.includes(unit)) {
+      throw new AppError(
+        "Forbidden: This application belongs to a unit not assigned to your account.",
+        403,
+      );
+    }
+  }
+
+  static async getEmployeesByCode(
+    employeeCode: string,
+    user?: RequestUserContext,
+  ) {
+    const normalizedCode = employeeCode.trim();
+    if (!normalizedCode) return [];
+
+    const where: Prisma.EmployeeWhereInput = {
+      employeeCode: { equals: normalizedCode, mode: "insensitive" },
+    };
+
+    if (user && isSupervisorRole(user.role)) {
+      const assignedUnits = await UserService.getUserUnitNames(user.id);
+      if (assignedUnits.length === 0) return [];
+      where.unit = { in: assignedUnits };
+    }
+
+    return prisma.employee.findMany({
+      where,
+      orderBy: [{ joiningDate: "desc" }, { uploadedAt: "desc" }],
+      select: {
+        id: true,
+        employeeCode: true,
+        firstName: true,
+        surname: true,
+        fatherName: true,
+        motherName: true,
+        unit: true,
+        joiningDate: true,
+        status: true,
+        mobile: true,
+        uploadedAt: true,
+      },
+    });
+  }
+
   static async requestUpdate(data: any, actor: ActorContext) {
     const {
+      employeeId,
       employeeCode,
       firstName,
       surname,
@@ -86,11 +153,69 @@ export class EmployeeService {
       other,
     } = data;
 
-    if (!employeeCode) throw new Error("Employee Code is required.");
+    const normalizedCode =
+      typeof employeeCode === "string" ? employeeCode.trim() : "";
 
-    const employee = await prisma.employee.findUnique({
-      where: { employeeCode },
-    });
+    let employee: Employee | null = null;
+
+    if (employeeId && String(employeeId).trim() !== "") {
+      employee = await prisma.employee.findUnique({
+        where: { id: String(employeeId).trim() },
+      });
+      if (!employee) throw new AppError("Employee application not found.", 404);
+
+      if (
+        normalizedCode &&
+        employee.employeeCode &&
+        employee.employeeCode.toUpperCase() !== normalizedCode.toUpperCase()
+      ) {
+        throw new AppError(
+          "Provided employee code does not match the selected application.",
+          400,
+        );
+      }
+    } else {
+      if (!normalizedCode) {
+        throw new AppError(
+          "Employee ID or Employee Code is required.",
+          400,
+        );
+      }
+
+      const where: Prisma.EmployeeWhereInput = {
+        employeeCode: { equals: normalizedCode, mode: "insensitive" },
+      };
+
+      if (isSupervisorRole(actor.role)) {
+        const assignedUnits = await UserService.getUserUnitNames(actor.id);
+        if (assignedUnits.length === 0) {
+          throw new AppError(
+            "Forbidden: No units are assigned to your account.",
+            403,
+          );
+        }
+        where.unit = { in: assignedUnits };
+      }
+
+      const matches = await prisma.employee.findMany({ where });
+
+      if (matches.length === 0) {
+        throw new AppError("Employee not found.", 404);
+      }
+      if (matches.length > 1) {
+        throw new AppError(
+          "Multiple applications share this employee code. Please select the exact application (employeeId is required).",
+          409,
+        );
+      }
+
+      employee = matches[0];
+    }
+
+    await this.assertSupervisorAccess(
+      { id: actor.id, role: actor.role },
+      employee.unit,
+    );
 
     if (!employee) throw new Error("Employee not found.");
 
@@ -223,14 +348,8 @@ export class EmployeeService {
   }
 
   static async getMyUnitEmployees(userId: string) {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      include: { units: { include: { unit: true } } },
-    });
-
-    if (!user || user.units.length === 0) return [];
-
-    const unitNames = user.units.map((u) => u.unit.name);
+    const unitNames = await UserService.getUserUnitNames(userId);
+    if (unitNames.length === 0) return [];
 
     return prisma.employee.findMany({
       where: { createdByUserId: userId, unit: { in: unitNames } },
@@ -240,23 +359,39 @@ export class EmployeeService {
         firstName: true,
         surname: true,
         employeeCode: true,
+        unit: true,
         mobile: true,
         status: true,
         uploadedAt: true,
         updatedAt: true,
         joiningDate: true,
         rejectReason: true,
+        correctionRemark: true,
       },
     });
   }
 
   static async getMyUpdateRequests(userId: string) {
+    const unitNames = await UserService.getUserUnitNames(userId);
+    if (unitNames.length === 0) return [];
+
     return prisma.updateRequest.findMany({
-      where: { 
-        createdByUserId: userId, 
-        status: { in: ['RETURNED_FOR_CORRECTION', 'REJECTED'] } 
+      where: {
+        createdByUserId: userId,
+        status: { in: ["RETURNED_FOR_CORRECTION", "REJECTED"] },
+        Employee: { unit: { in: unitNames } },
       },
-      orderBy: { updatedAt: 'desc' }
+      include: {
+        Employee: {
+          select: {
+            id: true,
+            unit: true,
+            joiningDate: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: { updatedAt: "desc" },
     });
   }
 
@@ -314,17 +449,25 @@ export class EmployeeService {
     });
   }
 
-  static async searchEmployees(query: string) {
+  static async searchEmployees(query: string, user?: RequestUserContext) {
+    const where: Prisma.EmployeeWhereInput = {
+      OR: [
+        { firstName: { contains: query, mode: "insensitive" } },
+        { surname: { contains: query, mode: "insensitive" } },
+        { employeeCode: { contains: query, mode: "insensitive" } },
+        { mobile: { contains: query } },
+        { aadhaar: { contains: query } },
+      ],
+    };
+
+    if (user && isSupervisorRole(user.role)) {
+      const assignedUnits = await UserService.getUserUnitNames(user.id);
+      if (assignedUnits.length === 0) return [];
+      where.unit = { in: assignedUnits };
+    }
+
     const employees = await prisma.employee.findMany({
-      where: {
-        OR: [
-          { firstName: { contains: query, mode: "insensitive" } },
-          { surname: { contains: query, mode: "insensitive" } },
-          { employeeCode: { contains: query, mode: "insensitive" } },
-          { mobile: { contains: query } },
-          { aadhaar: { contains: query } },
-        ],
-      },
+      where,
       take: 20,
       orderBy: { uploadedAt: "desc" },
     });
@@ -334,6 +477,9 @@ export class EmployeeService {
       firstName: emp.firstName,
       surname: emp.surname,
       employeeCode: emp.employeeCode,
+      unit: emp.unit,
+      joiningDate: emp.joiningDate,
+      uploadedAt: emp.uploadedAt,
       status: emp.status,
       rejectReason: (emp as EmployeeWithRejectReason).rejectReason,
       mobile: emp.mobile,
@@ -430,26 +576,40 @@ export class EmployeeService {
   static async updateEmployeeCode(
     id: string,
     employeeCode: string,
+    actor?: ActorContext,
   ): Promise<Employee> {
-    await this.getEmployeeById(id);
-    const codeExists = await prisma.employee.findUnique({
-      where: { employeeCode },
-    });
-
-    if (codeExists && codeExists.id !== id) {
-      throw new Error("Employee code is already in use by another employee.");
-    }
+    const existing = await this.getEmployeeById(id);
+    const normalizedCode = employeeCode.trim().toUpperCase();
 
     const updatedEmployee = await prisma.employee.update({
       where: { id },
-      data: { employeeCode },
+      data: { employeeCode: normalizedCode },
     });
+
+    if (actor) {
+      await ActivityLogService.logAction({
+        action: "EMPLOYEE_CODE_ASSIGNED",
+        actor,
+        target: {
+          id: updatedEmployee.id,
+          name: `${updatedEmployee.firstName} ${updatedEmployee.surname}`,
+          type: "EMPLOYEE",
+        },
+        changes: [
+          {
+            field: "employeeCode",
+            old: existing.employeeCode ?? null,
+            new: normalizedCode,
+          },
+        ],
+      });
+    }
 
     if (updatedEmployee.createdByUserId) {
       PushService.sendNotification(
         updatedEmployee.createdByUserId,
         "Employee Code Assigned",
-        `Employee code ${employeeCode} has been assigned to ${updatedEmployee.firstName} ${updatedEmployee.surname}.`,
+        `Employee code ${normalizedCode} has been assigned to ${updatedEmployee.firstName} ${updatedEmployee.surname}.`,
         { type: "EMPLOYEE_CODE_ASSIGNED", employeeId: id },
         "EMPLOYEE_CODE_ASSIGNED",
         id,

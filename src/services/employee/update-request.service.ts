@@ -40,6 +40,14 @@ export class UpdateRequestAdminService {
           status: true,
           createdAt: true,
           updatedAt: true,
+          Employee: {
+            select: {
+              id: true,
+              unit: true,
+              joiningDate: true,
+              status: true,
+            },
+          },
         }
       })
     ]);
@@ -56,6 +64,15 @@ export class UpdateRequestAdminService {
     const request = await prisma.updateRequest.findUnique({
       where: { id },
       include: {
+        Employee: {
+          select: {
+            id: true,
+            unit: true,
+            joiningDate: true,
+            status: true,
+            employeeCode: true,
+          },
+        },
         UpdateDocument: {
           select: {
             id: true,

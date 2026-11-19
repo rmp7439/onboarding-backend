@@ -42,13 +42,18 @@ export class UserService {
     };
   }
 
-  static async checkUserHasUnitByName(userId: string, unitName: string) {
+  static async getUserUnitNames(userId: string): Promise<string[]> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       include: { units: { include: { unit: true } } },
     });
-    if (!user) return false;
-    return user.units.some((u) => u.unit.name === unitName);
+    if (!user) return [];
+    return user.units.map((u) => u.unit.name);
+  }
+
+  static async checkUserHasUnitByName(userId: string, unitName: string) {
+    const unitNames = await this.getUserUnitNames(userId);
+    return unitNames.includes(unitName);
   }
 
   static async createUser(data: any, actor: ActorContext) {

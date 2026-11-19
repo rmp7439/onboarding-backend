@@ -52,7 +52,7 @@ model Bank {
 
 model Employee {
   id                     String           @id @default(cuid())
-  employeeCode           String?          @unique
+  employeeCode           String?          
   status                 EmployeeStatus   @default(PENDING)
   firstName              String
   surname                String
@@ -107,6 +107,7 @@ model Employee {
 
   @@index([firstName, surname])
   @@index([createdByUserId])
+  @@index([employeeCode])
 }
 
 model Admin {

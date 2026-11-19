@@ -86,14 +86,17 @@ export const updateEmployee: RequestHandler = async (
 ): Promise<void> => {
   try {
     const user = (req as any).user;
+    const id = String(req.params.id);
 
-    // Strict Backend Validation: NEVER trust the frontend
-    if (user && user.role === "USER") {
-      const hasUnit = await UserService.checkUserHasUnitByName(
+    if (user && (user.role === "USER" || user.role === "SUPERVISOR")) {
+      const existing = await EmployeeService.getEmployeeById(id);
+      await EmployeeService.assertSupervisorAccess(user, existing.unit);
+
+      const hasTargetUnit = await UserService.checkUserHasUnitByName(
         user.id,
         req.body.unit,
       );
-      if (!hasUnit) {
+      if (!hasTargetUnit) {
         res.status(403).json({
           success: false,
           error:
@@ -103,21 +106,20 @@ export const updateEmployee: RequestHandler = async (
       }
     }
 
-    const employee = await EmployeeService.updateEmployee(
-      String(req.params.id),
-      req.body,
-    );
+    const employee = await EmployeeService.updateEmployee(id, req.body);
 
     res.status(200).json({
       success: true,
       data: employee,
     });
   } catch (error: any) {
-    const statusCode = error.message.includes("already")
-      ? 409
-      : error.message.includes("not found")
-        ? 404
-        : 400;
+    const statusCode =
+      error.statusCode ||
+      (error.message.includes("already")
+        ? 409
+        : error.message.includes("not found")
+          ? 404
+          : 400);
     res.status(statusCode).json({ success: false, error: error.message });
   }
 };
@@ -128,7 +130,10 @@ export const getEmployeeProfile: RequestHandler = async (
 ): Promise<void> => {
   try {
     const id = String(req.params.id);
+    const user = (req as any).user;
     const profile = await EmployeeService.getEmployeeProfile(id);
+
+    await EmployeeService.assertSupervisorAccess(user, profile.unit);
 
     const selfieUrl = profile.selfieFilename
       ? await StorageService.getSignedUrl(profile.selfieFilename)
@@ -142,7 +147,8 @@ export const getEmployeeProfile: RequestHandler = async (
       },
     });
   } catch (error: any) {
-    res.status(404).json({
+    const statusCode = error.statusCode || 404;
+    res.status(statusCode).json({
       success: false,
       error: error.message,
     });
@@ -186,12 +192,35 @@ export const searchEmployees: RequestHandler = async (
       res.status(200).json({ success: true, data: [] });
       return;
     }
-    const results = await EmployeeService.searchEmployees(query);
+    const user = (req as any).user;
+    const results = await EmployeeService.searchEmployees(query, user);
     res.status(200).json({ success: true, data: results });
   } catch (error: any) {
     res
       .status(500)
       .json({ success: false, error: "Failed to search employees." });
+  }
+};
+
+export const getEmployeesByCode: RequestHandler = async (
+  req,
+  res,
+): Promise<void> => {
+  try {
+    const code = String(req.params.code || "").trim();
+    if (!code) {
+      res.status(400).json({ success: false, error: "Employee code is required." });
+      return;
+    }
+    const user = (req as any).user;
+    const results = await EmployeeService.getEmployeesByCode(code, user);
+    res.status(200).json({ success: true, data: results });
+  } catch (error: any) {
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
+      success: false,
+      error: error.message || "Failed to look up applications by employee code.",
+    });
   }
 };
 
@@ -213,13 +242,27 @@ export const updateStatus: RequestHandler = async (req, res): Promise<void> => {
 export const updateCode: RequestHandler = async (req, res): Promise<void> => {
   try {
     const { id, employeeCode } = req.body;
+    const admin = (req as any).admin || (req as any).user;
+    const actorContext = admin
+      ? {
+          id: admin.id,
+          name: admin.name || admin.username || "unknown",
+          username: admin.username || "unknown",
+          role: admin.role || "unknown",
+          ip: req.ip,
+          userAgent: req.get("User-Agent"),
+        }
+      : undefined;
+
     const updatedEmployee = await EmployeeService.updateEmployeeCode(
       String(id),
       employeeCode,
+      actorContext,
     );
     res.status(200).json({ success: true, data: updatedEmployee });
   } catch (error: any) {
-    const statusCode = error.message.includes("not found") ? 404 : 409;
+    const statusCode =
+      error.statusCode || (error.message.includes("not found") ? 404 : 400);
     res.status(statusCode).json({ success: false, error: error.message });
   }
 };
@@ -305,21 +348,26 @@ export const requestUpdate: RequestHandler = async (
     const user = (req as any).user;
     const actorContext = {
       id: user.id,
-      name: user.name || user.username,
-      username: user.username,
+      name: user.name || user.username || "Supervisor",
+      username: user.username || user.mobile || user.id,
       role: user.role,
       ip: req.ip,
       userAgent: req.get("User-Agent"),
     };
 
-    const result = await EmployeeService.requestUpdate(
-      req.body,
-      actorContext,
-    );
+    const result = await EmployeeService.requestUpdate(req.body, actorContext);
     res.status(200).json({ success: true, data: result });
   } catch (error: any) {
-    const statusCode = error.message.includes("already") || error.message.includes("conflict") ? 409 : 400;
-    res.status(error.message.includes("not found") ? 404 : statusCode).json({ success: false, error: error.message });
+    const statusCode =
+      error.statusCode ||
+      (error.message.includes("not found")
+        ? 404
+        : error.message.includes("already") ||
+            error.message.includes("conflict") ||
+            error.message.includes("Multiple applications")
+          ? 409
+          : 400);
+    res.status(statusCode).json({ success: false, error: error.message });
   }
 };
 

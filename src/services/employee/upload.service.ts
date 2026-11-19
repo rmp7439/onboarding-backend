@@ -3,6 +3,7 @@ import { DocumentType, Employee, Document } from "@prisma/client";
 import { DocumentProcessorService } from "../processing/document-processor.service";
 import { StorageService } from "../storage/storage.service";
 import { logger } from "../../utils/logger";
+import { AppError } from "../../utils/AppError";
 import crypto from "crypto";
 
 export class UploadService {
@@ -53,6 +54,7 @@ export class UploadService {
     type: DocumentType,
     file: Express.Multer.File,
     slotId?: string,
+    updateRequestId?: string,
   ): Promise<any> {
     const employee = await prisma.employee.findUnique({
       where: { id: employeeId },
@@ -97,8 +99,36 @@ export class UploadService {
       processedMetadata.mimeType,
     );
 
-    // --- NEW LOGIC: Intelligent Routing for Update Documents ---
-    // Check if the employee has a freshly created PENDING update request
+    if (updateRequestId) {
+      const targetUpdate = await prisma.updateRequest.findUnique({
+        where: { id: updateRequestId },
+      });
+
+      if (!targetUpdate) {
+        throw new AppError("Target update request not found.", 404);
+      }
+      if (targetUpdate.employeeId !== employeeId) {
+        throw new AppError(
+          "Update request does not belong to the specified employee application.",
+          400,
+        );
+      }
+
+      return prisma.updateDocument.create({
+        data: {
+          id: crypto.randomUUID(),
+          updateRequestId: targetUpdate.id,
+          type,
+          storedFilename: storagePath,
+          originalFilename: targetFilename,
+          mimeType: processedMetadata.mimeType,
+          fileSize: processedMetadata.size,
+          fileExtension: processedMetadata.extension,
+          slotId: slotId || null,
+        },
+      });
+    }
+
     const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000);
     const pendingUpdate = await prisma.updateRequest.findFirst({
       where: {
