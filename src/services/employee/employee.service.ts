@@ -20,6 +20,9 @@ interface RequestUserContext {
 const isSupervisorRole = (role?: string) =>
   role === "SUPERVISOR" || role === "USER";
 
+const isAdminRole = (role?: string) =>
+  role === "DEV" || role === "SUPER_ADMIN" || role === "ADMIN";
+
 type EmployeeWithRejectReason = Employee & {
   rejectReason?: string | null;
 };
@@ -87,15 +90,23 @@ export class EmployeeService {
     user: RequestUserContext | undefined,
     unit: string | null | undefined,
   ): Promise<void> {
-    if (!user || !isSupervisorRole(user.role)) return;
-    if (!unit) {
+    if (!user || !user.role) {
+      throw new AppError("Forbidden: Access denied.", 403);
+    }
+    if (isAdminRole(user.role)) return;
+    if (!isSupervisorRole(user.role)) {
+      throw new AppError("Forbidden: Access denied.", 403);
+    }
+
+    const normalizedUnit = typeof unit === "string" ? unit.trim() : "";
+    if (!normalizedUnit) {
       throw new AppError(
         "Forbidden: You do not have access to this application.",
         403,
       );
     }
     const assignedUnits = await UserService.getUserUnitNames(user.id);
-    if (!assignedUnits.includes(unit)) {
+    if (!assignedUnits.includes(normalizedUnit)) {
       throw new AppError(
         "Forbidden: This application belongs to a unit not assigned to your account.",
         403,
@@ -251,7 +262,7 @@ export class EmployeeService {
       employeeUpdateData.nameAsPerAadhaar = aadhaar.nameAsPerAadhaar;
       employeeUpdateData.dob = aadhaar.dob;
       employeeUpdateData.address = aadhaar.address;
-      
+
       changes.push({
         field: "aadhaar",
         old: employee.aadhaar,
@@ -300,9 +311,9 @@ export class EmployeeService {
     });
 
     EmailService.sendAdminNotification(
-      `New Employee Update Request — ${employee.employeeCode || 'Pending'} — ${updateType.replace(/_/g, ' ')}`,
-      `Employee Name: ${employee.firstName} ${employee.surname}\nEmployee Code: ${employee.employeeCode || 'Pending'}\nUpdate Type: ${updateType.replace(/_/g, ' ')}\nRequest ID: ${updateRequest.id}\nSubmitted At: ${new Date().toISOString()}\n\nPlease review this request in the Admin portal Updates section.`
-    ).catch(e => logger.error("Admin notification email failed", e));
+      `New Employee Update Request — ${employee.employeeCode || "Pending"} — ${updateType.replace(/_/g, " ")}`,
+      `Employee Name: ${employee.firstName} ${employee.surname}\nEmployee Code: ${employee.employeeCode || "Pending"}\nUpdate Type: ${updateType.replace(/_/g, " ")}\nRequest ID: ${updateRequest.id}\nSubmitted At: ${new Date().toISOString()}\n\nPlease review this request in the Admin portal Updates section.`,
+    ).catch((e) => logger.error("Admin notification email failed", e));
 
     return { employeeId: employee.id, updateRequestId: updateRequest.id };
   }

@@ -5,6 +5,8 @@ import { StorageService } from "../services/storage/storage.service";
 import { PDFDocument } from "pdf-lib";
 import axios from "axios";
 import { mergeEmployeeDocumentsHelper } from "./download.controller";
+import { EmployeeService } from "../services/employee/employee.service";
+import { AppError } from "../utils/AppError";
 
 export const exportExcel = async (
   req: Request,
@@ -38,8 +40,9 @@ export const exportMobileExcel = async (
 ): Promise<void> => {
   try {
     const filters = req.query;
+    const user = (req as any).user;
     const baseUrl = `${req.protocol}://${req.get("host")}/api`;
-    const buffer = await ReportService.exportExcel(filters, baseUrl);
+    const buffer = await ReportService.exportExcel(filters, baseUrl, user);
 
     res.setHeader(
       "Content-Type",
@@ -52,6 +55,10 @@ export const exportMobileExcel = async (
 
     res.send(buffer);
   } catch (error: any) {
+    if (error instanceof AppError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
     res.status(500).json({
       success: false,
       error: "Failed to generate Excel report via mobile.",
@@ -87,9 +94,14 @@ export const getReportEmployees = async (
 ): Promise<void> => {
   try {
     const filters = req.query;
-    const employees = await ReportService.getFilteredEmployees(filters);
+    const user = (req as any).user;
+    const employees = await ReportService.getFilteredEmployees(filters, user);
     res.status(200).json({ success: true, data: employees });
   } catch (error: any) {
+    if (error instanceof AppError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
     res
       .status(500)
       .json({ success: false, error: "Failed to fetch report results." });
@@ -101,16 +113,20 @@ export const getReportEmployeeDetail = async (
   res: Response,
 ): Promise<void> => {
   try {
+    const user = (req as any).user;
     const employee = await ReportService.getReportEmployeeDetail(
       String(req.params.id),
     );
+
+    await EmployeeService.assertSupervisorAccess(user, employee.unit);
 
     res.status(200).json({
       success: true,
       data: { ...employee, selfieUrl: null },
     });
   } catch (error: any) {
-    res.status(404).json({ success: false, error: error.message });
+    const statusCode = error instanceof AppError ? error.statusCode : 404;
+    res.status(statusCode).json({ success: false, error: error.message });
   }
 };
 
@@ -119,15 +135,18 @@ export const downloadReportDocument = async (
   res: Response,
 ): Promise<void> => {
   try {
+    const user = (req as any).user;
     const anchorDoc = await prisma.document.findUnique({
       where: { id: String(req.params.docId) },
       include: { employee: true },
     });
 
     if (!anchorDoc) {
-      res.status(404).send("Document not found.");
+      res.status(404).json({ success: false, error: "Document not found." });
       return;
     }
+
+    await EmployeeService.assertSupervisorAccess(user, anchorDoc.employee.unit);
 
     let whereClause: any = {
       employeeId: anchorDoc.employeeId,
@@ -195,11 +214,14 @@ export const downloadReportDocument = async (
     res.setHeader("Content-Length", pdfBuffer.length.toString());
     res.send(pdfBuffer);
   } catch (error: any) {
-    res.status(500).send("Failed to generate document link.");
+    if (error instanceof AppError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
+    res.status(500).json({ success: false, error: "Failed to generate document link." });
   }
 };
 
-// Add this new export to the file
 export const downloadBulkPdf = async (
   req: Request,
   res: Response,
@@ -228,15 +250,18 @@ export const downloadAllReportDocuments = async (
   res: Response,
 ): Promise<void> => {
   try {
+    const user = (req as any).user;
     const anchorDoc = await prisma.document.findUnique({
       where: { id: String(req.params.docId) },
       include: { employee: true },
     });
 
     if (!anchorDoc) {
-      res.status(404).send("Document not found.");
+      res.status(404).json({ success: false, error: "Document not found." });
       return;
     }
+
+    await EmployeeService.assertSupervisorAccess(user, anchorDoc.employee.unit);
 
     const allDocs = await prisma.document.findMany({
       where: { employeeId: anchorDoc.employeeId },
@@ -244,7 +269,7 @@ export const downloadAllReportDocuments = async (
     });
 
     if (allDocs.length === 0) {
-      res.status(404).send("No documents found.");
+      res.status(404).json({ success: false, error: "No documents found." });
       return;
     }
 
@@ -262,8 +287,12 @@ export const downloadAllReportDocuments = async (
     res.setHeader("Content-Length", pdfBuffer.length.toString());
     res.send(pdfBuffer);
   } catch (error: any) {
+    if (error instanceof AppError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
     console.error("Failed to generate ALL document link:", error);
-    res.status(500).send("Failed to generate ALL document link.");
+    res.status(500).json({ success: false, error: "Failed to generate ALL document link." });
   }
 };
 

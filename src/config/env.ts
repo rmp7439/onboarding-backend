@@ -2,10 +2,13 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+const isProduction = process.env.NODE_ENV === 'production';
+
 const requiredEnvs = ['DATABASE_URL'];
 
-if (process.env.NODE_ENV === 'production') {
+if (isProduction) {
   requiredEnvs.push(
+    'JWT_SECRET',
     'RESEND_API_KEY',
     'ADMIN_NOTIFICATION_EMAIL',
     'MAIL_FROM',
@@ -14,11 +17,17 @@ if (process.env.NODE_ENV === 'production') {
   );
 }
 
-const missingEnvs = requiredEnvs.filter((key) => !process.env[key]);
+const missingEnvs = requiredEnvs.filter(
+  (key) => !process.env[key] || process.env[key]!.trim() === ''
+);
 
 if (missingEnvs.length > 0) {
   throw new Error(`FATAL: Missing required environment variables: ${missingEnvs.join(', ')}`);
 }
+
+const jwtSecret = isProduction
+  ? process.env.JWT_SECRET!.trim()
+  : process.env.JWT_SECRET?.trim() || 'dev-secret';
 
 interface EnvConfig {
   PORT: number;
@@ -36,7 +45,7 @@ export const env: EnvConfig = {
   PORT: parseInt(process.env.PORT || '5000', 10),
   NODE_ENV: process.env.NODE_ENV || 'development',
   CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:5173',
-  JWT_SECRET: process.env.JWT_SECRET || 'dev-secret',
+  JWT_SECRET: jwtSecret,
   RESEND_API_KEY: process.env.RESEND_API_KEY || '',
   ADMIN_NOTIFICATION_EMAIL: process.env.ADMIN_NOTIFICATION_EMAIL || '',
   MAIL_FROM: process.env.MAIL_FROM || '',

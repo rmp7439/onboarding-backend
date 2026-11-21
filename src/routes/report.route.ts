@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { 
-  exportExcel, 
-  downloadPdf, 
-  getReportEmployees, 
-  getReportEmployeeDetail, 
+import {
+  exportExcel,
+  downloadPdf,
+  getReportEmployees,
+  getReportEmployeeDetail,
   exportMobileExcel,
   downloadReportDocument,
   downloadBulkPdf,
@@ -13,7 +13,7 @@ import {
   downloadUpdatePdf,
   downloadUpdatesBulkPdf
 } from '../controllers/report.controller';
-import { authenticateAdmin } from '../middleware/auth.middleware';
+import { authenticateAdmin, authenticateUser } from '../middleware/auth.middleware';
 
 const router = Router();
 
@@ -21,14 +21,12 @@ const router = Router();
 router.get('/export/excel', authenticateAdmin, exportExcel);
 router.get('/employee/:id/pdf', authenticateAdmin, downloadPdf);
 
-// Existing public mobile/report endpoints
-router.get('/reports/employees', getReportEmployees);
-router.get('/reports/employee/:id', getReportEmployeeDetail);
-router.get('/reports/export/excel', exportMobileExcel);
-router.get('/reports/document/:docId/download', downloadReportDocument);
-
-// Existing ALL documents endpoint
-router.get('/reports/document/:docId/all/download', downloadAllReportDocuments); 
+// Protected employee report and document endpoints (Admin + unit-scoped Supervisor)
+router.get('/reports/employees', authenticateUser, getReportEmployees);
+router.get('/reports/employee/:id', authenticateUser, getReportEmployeeDetail);
+router.get('/reports/export/excel', authenticateUser, exportMobileExcel);
+router.get('/reports/document/:docId/download', authenticateUser, downloadReportDocument);
+router.get('/reports/document/:docId/all/download', authenticateUser, downloadAllReportDocuments);
 
 router.get('/export/pdf/bulk', authenticateAdmin, downloadBulkPdf);
 

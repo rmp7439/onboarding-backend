@@ -2,6 +2,7 @@ import { prisma } from "../../config/prisma";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { env } from "../../config/env";
+import { AppError } from "../../utils/AppError";
 
 export class AuthService {
   static async login(username: string, password: string) {
@@ -30,9 +31,10 @@ export class AuthService {
         name: admin.name,
         username: admin.username,
         role: admin.role,
+        accountType: "ADMIN",
       },
       env.JWT_SECRET,
-      { expiresIn: "1d" },
+      { expiresIn: "1d", algorithm: "HS256" },
     );
 
     return {
@@ -59,9 +61,14 @@ export class AuthService {
     }
 
     const token = jwt.sign(
-      { id: user.id, mobile: user.mobile, role: "SUPERVISOR" },
+      {
+        id: user.id,
+        mobile: user.mobile,
+        role: "SUPERVISOR",
+        accountType: "USER",
+      },
       env.JWT_SECRET,
-      { expiresIn: "1d" },
+      { expiresIn: "1d", algorithm: "HS256" },
     );
 
     return {
@@ -76,31 +83,11 @@ export class AuthService {
     };
   }
 
-  static async employeeLogin(mobile: string, otp: string) {
-    if (otp !== "123456") {
-      throw new Error("Invalid OTP");
-    }
-
-    const employee = await prisma.employee.findFirst({ 
-      where: { mobile },
-      orderBy: { uploadedAt: 'desc' }
-    });
-
-    if (!employee) {
-      throw new Error("No employee record found for this mobile number");
-    }
-
-    const token = jwt.sign(
-      { id: employee.id, mobile: employee.mobile, role: "EMPLOYEE" },
-      env.JWT_SECRET,
-      { expiresIn: "7d" },
+  static async employeeLogin(_mobile: string, _otp: string): Promise<never> {
+    throw new AppError(
+      "Employee OTP login is disabled. Please sign in using your User ID and password.",
+      403,
     );
-
-    return {
-      employeeId: employee.id,
-      mobile: employee.mobile,
-      token,
-    };
   }
 
   static async createInitialAdmin() {
@@ -114,7 +101,7 @@ export class AuthService {
         data: {
           username: "dev",
           password: hashedPassword,
-          name: "Rudra", 
+          name: "Rudra",
           role: "DEV",
         },
       });

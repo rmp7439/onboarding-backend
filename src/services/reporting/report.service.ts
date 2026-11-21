@@ -1,6 +1,8 @@
 import { prisma } from "../../config/prisma";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
+import { UserService } from "../user/user.service";
+import { AppError } from "../../utils/AppError";
 
 export interface ReportFilters {
   day?: string;
@@ -9,6 +11,14 @@ export interface ReportFilters {
   unit?: string;
   userId?: string;
 }
+
+export interface ReportActorContext {
+  id: string;
+  role: string;
+}
+
+const isSupervisorRole = (role?: string) =>
+  role === "SUPERVISOR" || role === "USER";
 
 const DOC_TYPES = [
   { type: "AADHAAR", label: "Aadhaar" },
@@ -22,7 +32,10 @@ const DOC_TYPES = [
   { type: "FORM", label: "Forms" },
 ];
 
-async function buildReportFilter(filters: ReportFilters) {
+async function buildReportFilter(
+  filters: ReportFilters,
+  user?: ReportActorContext,
+) {
   const where: any = {};
 
   if (filters.year) {
@@ -40,12 +53,33 @@ async function buildReportFilter(filters: ReportFilters) {
     }
   }
 
-  if (filters.unit && filters.userId) {
-    const user = await prisma.user.findUnique({
+  if (user && isSupervisorRole(user.role)) {
+    if (filters.userId && filters.userId !== user.id) {
+      throw new AppError(
+        "Forbidden: You do not have permission to access another user's report data.",
+        403,
+      );
+    }
+
+    const assignedUnits = await UserService.getUserUnitNames(user.id);
+
+    if (filters.unit) {
+      if (!assignedUnits.includes(filters.unit)) {
+        throw new AppError(
+          "Forbidden: The requested unit is not assigned to your account.",
+          403,
+        );
+      }
+      where.unit = filters.unit;
+    } else {
+      where.unit = { in: assignedUnits };
+    }
+  } else if (filters.unit && filters.userId) {
+    const targetUser = await prisma.user.findUnique({
       where: { id: filters.userId },
       include: { units: { include: { unit: true } } },
     });
-    const userUnits = user?.units.map((u) => u.unit.name) || [];
+    const userUnits = targetUser?.units.map((u) => u.unit.name) || [];
     if (userUnits.includes(filters.unit)) {
       where.unit = filters.unit;
     } else {
@@ -54,12 +88,12 @@ async function buildReportFilter(filters: ReportFilters) {
   } else if (filters.unit) {
     where.unit = filters.unit;
   } else if (filters.userId) {
-    const user = await prisma.user.findUnique({
+    const targetUser = await prisma.user.findUnique({
       where: { id: filters.userId },
       include: { units: { include: { unit: true } } },
     });
-    if (user && user.units.length > 0) {
-      where.unit = { in: user.units.map((u) => u.unit.name) };
+    if (targetUser && targetUser.units.length > 0) {
+      where.unit = { in: targetUser.units.map((u) => u.unit.name) };
     } else {
       where.unit = { in: [] };
     }
@@ -234,8 +268,11 @@ function renderUpdateRequestLayout(doc: any, req: any) {
 }
 
 export class ReportService {
-  static async getFilteredEmployees(filters: ReportFilters) {
-    const where = await buildReportFilter(filters);
+  static async getFilteredEmployees(
+    filters: ReportFilters,
+    user?: ReportActorContext,
+  ) {
+    const where = await buildReportFilter(filters, user);
     return prisma.employee.findMany({
       where,
       orderBy: { joiningDate: "desc" },
@@ -274,8 +311,12 @@ export class ReportService {
     return employee;
   }
 
-  static async exportExcel(filters: ReportFilters, baseUrl: string): Promise<Buffer> {
-    const where = await buildReportFilter(filters);
+  static async exportExcel(
+    filters: ReportFilters,
+    baseUrl: string,
+    user?: ReportActorContext,
+  ): Promise<Buffer> {
+    const where = await buildReportFilter(filters, user);
     const employees = await prisma.employee.findMany({ where, orderBy: { uploadedAt: "desc" }, include: { documents: true } });
 
     const workbook = new ExcelJS.Workbook();
