@@ -45,6 +45,9 @@ const prismaStub = {
     },
     findFirst: async (..._args: any[]): Promise<any> => null,
     findMany: async (..._args: any[]): Promise<any[]> => Object.values(defaultAdmins),
+    count: async (..._args: any[]): Promise<number> => Object.keys(defaultAdmins).length,
+    create: async (args: any): Promise<any> => args?.data,
+    update: async (args: any): Promise<any> => args?.data,
   },
   employee: {
     findMany: async (..._args: any[]): Promise<any[]> => [],
@@ -597,7 +600,6 @@ describe("Security: Live Account Status, Live Role & JWT Verification", () => {
   });
 
   test("enforces admin role downgrade immediately on the next request", async () => {
-    // Token carries SUPER_ADMIN, but DB role has been downgraded to ADMIN
     mock.method(prisma.admin, "findUnique", (async () => ({
       id: "sa-1",
       name: "Super Admin",
@@ -613,7 +615,6 @@ describe("Security: Live Account Status, Live Role & JWT Verification", () => {
   });
 
   test("enforces admin role upgrade immediately on the next request", async () => {
-    // Token carries ADMIN, but DB role has been upgraded to SUPER_ADMIN
     mock.method(prisma.admin, "findUnique", (async () => ({
       id: "admin-1",
       name: "Admin",
@@ -647,7 +648,6 @@ describe("Security: Live Account Status, Live Role & JWT Verification", () => {
     });
     assert.equal(resBefore.status, 200);
 
-    // Admin removes Unit A from supervisor
     assignedUnits = [];
 
     const resAfter = await fetch(`${baseUrl}/reports/employee/emp-a`, {
@@ -720,5 +720,88 @@ describe("Security: Live Account Status, Live Role & JWT Verification", () => {
 
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /JWT_SECRET/);
+  });
+});
+
+describe("Security: Initial Admin Provisioning (createInitialAdmin)", () => {
+  test("fails startup if admin table is empty and DEFAULT_ADMIN_PASSWORD is missing", async () => {
+    const original = process.env.DEFAULT_ADMIN_PASSWORD;
+    delete process.env.DEFAULT_ADMIN_PASSWORD;
+    mock.method(prisma.admin, "count", async () => 0);
+
+    try {
+      await assert.rejects(
+        () => AuthService.createInitialAdmin(),
+        /DEFAULT_ADMIN_PASSWORD/,
+      );
+    } finally {
+      if (original !== undefined) process.env.DEFAULT_ADMIN_PASSWORD = original;
+    }
+  });
+
+  test("rejects predictable fallback password ChangeMe123! and weak passwords", async () => {
+    const original = process.env.DEFAULT_ADMIN_PASSWORD;
+    mock.method(prisma.admin, "count", async () => 0);
+
+    try {
+      process.env.DEFAULT_ADMIN_PASSWORD = "ChangeMe123!";
+      await assert.rejects(
+        () => AuthService.createInitialAdmin(),
+        (err: Error) =>
+          /minimum security requirements/i.test(err.message) &&
+          !err.message.includes("ChangeMe123!"),
+      );
+
+      process.env.DEFAULT_ADMIN_PASSWORD = "short";
+      await assert.rejects(
+        () => AuthService.createInitialAdmin(),
+        /minimum security requirements/i,
+      );
+    } finally {
+      if (original === undefined) delete process.env.DEFAULT_ADMIN_PASSWORD;
+      else process.env.DEFAULT_ADMIN_PASSWORD = original;
+    }
+  });
+
+  test("creates initial DEV admin when DEFAULT_ADMIN_PASSWORD is strong", async () => {
+    const original = process.env.DEFAULT_ADMIN_PASSWORD;
+    process.env.DEFAULT_ADMIN_PASSWORD = "Str0ng!Bootstrap#2026";
+    mock.method(prisma.admin, "count", async () => 0);
+
+    let createdData: any;
+    mock.method(prisma.admin, "create", (async (args: any) => {
+      createdData = args?.data;
+      return createdData;
+    }) as any);
+
+    try {
+      await AuthService.createInitialAdmin();
+      assert.equal(createdData.username, "dev");
+      assert.equal(createdData.role, "DEV");
+      assert.notEqual(createdData.password, "Str0ng!Bootstrap#2026");
+      assert.equal(
+        await bcrypt.compare("Str0ng!Bootstrap#2026", createdData.password),
+        true,
+      );
+    } finally {
+      if (original === undefined) delete process.env.DEFAULT_ADMIN_PASSWORD;
+      else process.env.DEFAULT_ADMIN_PASSWORD = original;
+    }
+  });
+
+  test("does not require DEFAULT_ADMIN_PASSWORD or modify existing admins when DEV exists", async () => {
+    const original = process.env.DEFAULT_ADMIN_PASSWORD;
+    delete process.env.DEFAULT_ADMIN_PASSWORD;
+    mock.method(prisma.admin, "count", async () => 4);
+    const createMock = mock.method(prisma.admin, "create", async () => ({}));
+    const updateMock = mock.method(prisma.admin, "update", async () => ({}));
+
+    try {
+      await AuthService.createInitialAdmin();
+      assert.equal(createMock.mock.callCount(), 0);
+      assert.equal(updateMock.mock.callCount(), 0);
+    } finally {
+      if (original !== undefined) process.env.DEFAULT_ADMIN_PASSWORD = original;
+    }
   });
 });

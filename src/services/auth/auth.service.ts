@@ -4,6 +4,42 @@ import jwt from "jsonwebtoken";
 import { env } from "../../config/env";
 import { AppError } from "../../utils/AppError";
 
+const KNOWN_WEAK_PASSWORDS = new Set([
+  "changeme123!",
+  "password123!",
+  "admin123456!",
+  "qwerty123456!",
+]);
+
+function validateBootstrapPassword(password: string | undefined): string {
+  const trimmed = password?.trim() || "";
+  if (!trimmed) {
+    throw new Error(
+      "FATAL: Initial DEV admin provisioning requires DEFAULT_ADMIN_PASSWORD to be explicitly configured.",
+    );
+  }
+
+  const hasUpper = /[A-Z]/.test(trimmed);
+  const hasLower = /[a-z]/.test(trimmed);
+  const hasDigit = /\d/.test(trimmed);
+  const hasSymbol = /[^A-Za-z0-9]/.test(trimmed);
+
+  if (
+    trimmed.length < 12 ||
+    !hasUpper ||
+    !hasLower ||
+    !hasDigit ||
+    !hasSymbol ||
+    KNOWN_WEAK_PASSWORDS.has(trimmed.toLowerCase())
+  ) {
+    throw new Error(
+      "FATAL: DEFAULT_ADMIN_PASSWORD does not meet minimum security requirements (minimum 12 characters with uppercase, lowercase, number, and symbol, and must not be a predictable default).",
+    );
+  }
+
+  return trimmed;
+}
+
 export class AuthService {
   static async login(username: string, password: string) {
     const admin = await prisma.admin.findFirst({
@@ -94,7 +130,9 @@ export class AuthService {
     const adminCount = await prisma.admin.count();
 
     if (adminCount === 0) {
-      const password = process.env.DEFAULT_ADMIN_PASSWORD || "ChangeMe123!";
+      const password = validateBootstrapPassword(
+        process.env.DEFAULT_ADMIN_PASSWORD,
+      );
       const hashedPassword = await bcrypt.hash(password, 10);
 
       await prisma.admin.create({
