@@ -497,7 +497,7 @@ export class EmployeeService {
     }));
   }
 
-  static async getAllEmployees(searchQuery?: string): Promise<Employee[]> {
+  static async getAllEmployees(searchQuery?: string): Promise<(Employee & { createdBy: { name: string } | null })[]> {
     const devUnit = await prisma.unit.findUnique({
       where: { name: "Development" },
     });
@@ -535,6 +535,7 @@ export class EmployeeService {
     return prisma.employee.findMany({
       where,
       orderBy: { uploadedAt: "desc" },
+      include: { createdBy: { select: { name: true } } },
     });
   }
 
