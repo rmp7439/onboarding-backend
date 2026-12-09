@@ -82,3 +82,33 @@ test("concurrent requests fail fast rather than accumulate",async()=>{
   try {await assert.rejects(processWithDocFix("document",f.input,"image/jpeg",f.transport),{statusCode:503});}
   finally {release();await first;}
 });
+
+test("disabled flag preserves legacy processor without AWS credentials",async()=>{
+  const { DocumentProcessorService }=require("../dist/services/processing/document-processor.service");
+  const old=process.env.DOCFIX_ENABLED;
+  process.env.DOCFIX_ENABLED="false";
+  try{
+    const input=await jpeg();
+    const selfie=await DocumentProcessorService.processSelfie(input,"image/jpeg");
+    assert.equal(selfie.mimeType,"image/jpeg");
+    const doc=await DocumentProcessorService.generateStandardizedPdf(input,"image/jpeg");
+    assert.equal((await PDFDocument.load(doc.buffer)).getPageCount(),1);
+    const existing=await DocumentProcessorService.generateStandardizedPdf(doc.buffer,"application/pdf");
+    assert.deepEqual(existing.buffer,doc.buffer);
+  }finally{if(old===undefined)delete process.env.DOCFIX_ENABLED;else process.env.DOCFIX_ENABLED=old;}
+});
+test("truncated output is rejected and both keys cleaned",async()=>{
+  const f=await fixture();
+  const original=f.transport.download;
+  f.transport.download=async key=>({...await original(key),body:(async function*(){yield f.output.subarray(0,-1);})()});
+  await assert.rejects(processWithDocFix("document",f.input,"image/jpeg",f.transport),{statusCode:503});
+  assert.equal(f.calls.filter(c=>c[0]==="remove").length,2);
+});
+test("selfie returns validated square JPEG",async()=>{
+  const f=await fixture();
+  f.transport.invoke=async job=>({version:1,status:200,job_id:job.job_id,input_bytes:f.input.length,output_bytes:f.input.length,mime_type:"image/jpeg",sha256:digest(f.input),width:32,height:32});
+  f.transport.download=async()=>({length:f.input.length,mime:"image/jpeg",body:(async function*(){yield f.input;})(),close(){}});
+  const result=await processWithDocFix("selfie",f.input,"image/jpeg",f.transport);
+  assert.deepEqual(result.buffer,f.input);
+  assert.equal(result.extension,"jpg");
+});
