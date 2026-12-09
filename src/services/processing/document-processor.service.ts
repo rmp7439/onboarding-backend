@@ -1,11 +1,14 @@
 import sharp from "sharp";
 import PDFDocument from "pdfkit";
+import { processWithDocFix, docFixEnabled } from "./docfix.service";
 
 export class DocumentProcessorService {
   static async processSelfie(imageBuffer: Buffer, mimeType: string) {
     if (mimeType === "image/heic" || mimeType === "image/heif") {
       throw new Error("HEIC processing is not yet supported in Version 1.");
     }
+
+    if (docFixEnabled()) return processWithDocFix("selfie", imageBuffer, mimeType);
 
     const metadata = await sharp(imageBuffer).metadata();
     const width = metadata.width || 280;
@@ -28,6 +31,7 @@ export class DocumentProcessorService {
     fileBuffer: Buffer,
     mimeType: string,
   ): Promise<any> {
+    if (docFixEnabled()) return processWithDocFix("document", fileBuffer, mimeType);
     if (mimeType.startsWith("image/")) {
       return new Promise((resolve, reject) => {
         const doc = new PDFDocument({ margin: 0, size: "A4" });

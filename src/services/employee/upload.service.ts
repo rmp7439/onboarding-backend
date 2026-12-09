@@ -61,6 +61,24 @@ export class UploadService {
     });
     if (!employee) throw new Error("Employee not found.");
 
+    // Validate explicit update ownership before any external processing or storage.
+    if (updateRequestId) {
+      const targetUpdate = await prisma.updateRequest.findUnique({
+        where: { id: updateRequestId },
+      });
+
+      if (!targetUpdate) {
+        throw new AppError("Target update request not found.", 404);
+      }
+      if (targetUpdate.employeeId !== employeeId) {
+        throw new AppError(
+          "Update request does not belong to the specified employee application.",
+          400,
+        );
+      }
+
+    }
+
     const docTypeMap: Record<DocumentType, string> = {
       AADHAAR: "AADHAR",
       PAN: "PAN",
@@ -100,24 +118,10 @@ export class UploadService {
     );
 
     if (updateRequestId) {
-      const targetUpdate = await prisma.updateRequest.findUnique({
-        where: { id: updateRequestId },
-      });
-
-      if (!targetUpdate) {
-        throw new AppError("Target update request not found.", 404);
-      }
-      if (targetUpdate.employeeId !== employeeId) {
-        throw new AppError(
-          "Update request does not belong to the specified employee application.",
-          400,
-        );
-      }
-
       return prisma.updateDocument.create({
         data: {
           id: crypto.randomUUID(),
-          updateRequestId: targetUpdate.id,
+          updateRequestId: updateRequestId,
           type,
           storedFilename: storagePath,
           originalFilename: targetFilename,
