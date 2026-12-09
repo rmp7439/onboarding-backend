@@ -14,11 +14,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Resolve SDK lockfile
-        run: |
-          cp package-lock.json /tmp/original-lock.json
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          node -e 'const a=require("/tmp/original-lock.json"),b=require("./package-lock.json");for(const [k,v] of Object.entries(b.packages)){if(JSON.stringify(v)!==JSON.stringify(a.packages[k]))console.log("LOCK_ENTRY "+JSON.stringify([k,v]));}for(const k of Object.keys(a.packages)){if(!(k in b.packages))console.log("LOCK_DELETE "+JSON.stringify(k));}'
       - run: npm ci --no-audit --no-fund
       - run: npx prisma generate
       - run: npm run build
