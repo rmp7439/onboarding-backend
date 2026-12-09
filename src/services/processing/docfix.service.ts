@@ -23,6 +23,21 @@ const hash = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 export const docFixEnabled = () => process.env.DOCFIX_ENABLED === "true";
 const unavailable = () => new AppError("Document processing temporarily unavailable. Please retry.", 503);
 const invalid = () => new AppError("Document cannot be processed safely.", 422);
+// Only fixed operation labels, allowlisted error classes and numeric HTTP status.
+// Never emit raw exception messages, AWS request IDs, headers, or file metadata.
+function diagnostic(operation: string, error: unknown) {
+  const e = error as { name?: unknown; $metadata?: { httpStatusCode?: unknown } } | null;
+  const names = ["AccessDenied","AccessDeniedException","Forbidden","InvalidAccessKeyId",
+    "SignatureDoesNotMatch","InvalidSignatureException","UnrecognizedClientException",
+    "ExpiredToken","InvalidToken","NoSuchBucket","NoSuchKey","ResourceNotFoundException",
+    "PermanentRedirect","AuthorizationHeaderMalformed","RequestTimeout","TimeoutError",
+    "AbortError","NetworkingError","CredentialsProviderError","TooManyRequestsException",
+    "PreconditionFailed","InvalidRequest","InvalidArgument","AppError"];
+  const name = typeof e?.name === "string" && names.includes(e.name) ? e.name : "OtherError";
+  const status = e?.$metadata?.httpStatusCode;
+  logger.warn("DocFix " + operation + " failed: " + name +
+    (typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599 ? " HTTP " + status : ""));
+}
 function matches(data: Buffer, mime: string): boolean {
   const prefix = mime === "image/jpeg" ? Buffer.from([255,216,255]) :
     mime === "image/png" ? Buffer.from([137,80,78,71,13,10,26,10]) :
@@ -90,10 +105,14 @@ async function runJob(kind: Kind, data: Buffer, mime: string, transport: DocFixT
   const input = "input/" + id, output = "output/" + id;
   const signal = AbortSignal.timeout(40000);
   const expectedMime = kind === "selfie" ? "image/jpeg" : "application/pdf";
+  let operation = "processing";
   try {
+    operation = "S3 PutObject";
     await transport.upload(input, data, mime, signal);
+    operation = "Lambda Invoke";
     const raw = await transport.invoke({ version: 1, job_id: id, kind,
       mime_type: mime, input_bytes: data.length, sha256: hash(data) }, signal);
+    operation = "Lambda response validation";
     if (!raw || typeof raw !== "object") throw unavailable();
     const reply = raw as Record<string, unknown>;
     if (reply.version !== 1) throw unavailable();
@@ -103,7 +122,9 @@ async function runJob(kind: Kind, data: Buffer, mime: string, transport: DocFixT
         !Number.isSafeInteger(reply.output_bytes) || reply.output_bytes < 1 || reply.output_bytes > MAX_OUTPUT ||
         typeof reply.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(reply.sha256)) throw unavailable();
     const expectedLength = reply.output_bytes;
+    operation = "S3 GetObject";
     const download = await transport.download(output, signal);
+    operation = "output validation";
     let buffer: Buffer;
     try {
       if (download.length !== expectedLength || download.mime !== expectedMime) throw unavailable();
@@ -131,7 +152,7 @@ async function runJob(kind: Kind, data: Buffer, mime: string, transport: DocFixT
     }
     return { buffer, mimeType: expectedMime, size: buffer.length, extension: kind === "selfie" ? "jpg" : "pdf" };
   } catch (error) {
-    // Do not log AWS errors: they can contain request metadata or credentials.
+    diagnostic(operation, error);
     if (error instanceof AppError) throw error;
     throw unavailable();
   } finally {
@@ -139,6 +160,7 @@ async function runJob(kind: Kind, data: Buffer, mime: string, transport: DocFixT
     const cleanup = AbortSignal.timeout(5000);
     const results = await Promise.allSettled([input, output].map(key =>
       Promise.resolve().then(() => transport.remove(key, cleanup))));
+    for (const result of results) if (result.status === "rejected") diagnostic("S3 DeleteObject", result.reason);
     if (results.some(result => result.status === "rejected")) {
       logger.warn("DocFix temporary object cleanup failed; lifecycle expiration is backup.");
     }
