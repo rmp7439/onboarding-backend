@@ -8,6 +8,10 @@ TypeScript REST API for employee registration, document submission, administrati
 - [Administration dashboard](https://github.com/rmp7439/onboarding-admin)
 - [DocFix](https://github.com/rmp7439/docfix) — independent document-processing utility with optional integration.
 
+## Architecture
+
+![Static architecture diagram](docs/architecture.svg)
+
 ## Features
 
 - Employee registration and update-request workflows
