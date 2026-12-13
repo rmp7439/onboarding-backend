@@ -1,3 +1,4 @@
+import { withDocumentAdmission } from "../maintenance/context";
 import type { RequestHandler } from "express";
 import { admission, maintenanceEnabled, type Admission } from "../maintenance/gate";
 
@@ -28,7 +29,7 @@ export function guardDocumentWrite(
       return;
     }
     try {
-      await handler(req,res,next);
+      await withDocumentAdmission(id,()=>handler(req,res,next));
     } catch (error) {
       next(error);
     } finally {

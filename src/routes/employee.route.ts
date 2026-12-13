@@ -116,7 +116,7 @@ router.get(
   "/employees",
   authenticateToken as RequestHandler,
   RequireRole(ROLES.DEV, ROLES.SUPER_ADMIN, ROLES.ADMIN) as RequestHandler,
-  getEmployees as RequestHandler,
+  guardDocumentWrite(getEmployees),
 );
 router.get(
   "/employee/:id",

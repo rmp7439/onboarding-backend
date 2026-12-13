@@ -1,3 +1,5 @@
+import { assertDocumentAdmission } from "../../maintenance/context";
+import { maintenanceEnabled } from "../../maintenance/gate";
 import { supabase } from "../../config/supabase";
 
 export class StorageService {
@@ -6,6 +8,7 @@ export class StorageService {
     path: string,
     contentType: string
   ) {
+    if (maintenanceEnabled()) assertDocumentAdmission();
     const { error } = await supabase.storage
       .from(process.env.SUPABASE_BUCKET!)
       .upload(path, buffer, {
@@ -21,6 +24,7 @@ export class StorageService {
   }
 
   static async delete(path: string) {
+    if (maintenanceEnabled()) assertDocumentAdmission();
     const { error } = await supabase.storage
       .from(process.env.SUPABASE_BUCKET!)
       .remove([path]);
