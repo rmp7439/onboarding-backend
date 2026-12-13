@@ -1,4 +1,4 @@
-import { maintenanceEnabled } from "../maintenance/gate";
+import { maintenanceEnabled } from "../../maintenance/gate";
 import { prisma } from "../../config/prisma";
 import { DocumentType, Employee, Document } from "@prisma/client";
 import { DocumentProcessorService } from "../processing/document-processor.service";
