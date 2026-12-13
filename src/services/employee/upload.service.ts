@@ -1,3 +1,4 @@
+import { maintenanceEnabled } from "../maintenance/gate";
 import { prisma } from "../../config/prisma";
 import { DocumentType, Employee, Document } from "@prisma/client";
 import { DocumentProcessorService } from "../processing/document-processor.service";
@@ -41,9 +42,10 @@ export class UploadService {
     });
 
     if (oldFilename && oldFilename !== storagePath) {
-      StorageService.delete(oldFilename).catch((err) =>
+      const cleanup = StorageService.delete(oldFilename).catch((err) =>
         logger.error(`Failed to delete old selfie: ${oldFilename}`, err),
       );
+      if (maintenanceEnabled()) await cleanup;
     }
 
     return updatedEmployee;

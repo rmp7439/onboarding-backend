@@ -1,3 +1,4 @@
+import { guardDocumentWrite } from "../middleware/document-maintenance";
 import { Router, RequestHandler } from "express";
 import {
   register,
@@ -41,7 +42,7 @@ router.post(
     ROLES.SUPERVISOR,
   ) as RequestHandler,
   validateRegistration as RequestHandler,
-  register as RequestHandler,
+  guardDocumentWrite(register),
 );
 router.put(
   "/employee/:id",
@@ -53,7 +54,7 @@ router.put(
     ROLES.SUPERVISOR,
   ) as RequestHandler,
   validateEmployeeUpdate as RequestHandler,
-  updateEmployee as RequestHandler,
+  guardDocumentWrite(updateEmployee),
 );
 router.get(
   "/employees/search",
@@ -128,27 +129,27 @@ router.patch(
   authenticateToken as RequestHandler,
   RequireRole(ROLES.DEV, ROLES.SUPER_ADMIN, ROLES.ADMIN) as RequestHandler,
   validateStatusUpdate as RequestHandler,
-  updateStatus as RequestHandler,
+  guardDocumentWrite(updateStatus),
 );
 router.patch(
   "/employee/code",
   authenticateToken as RequestHandler,
   RequireRole(ROLES.DEV, ROLES.SUPER_ADMIN, ROLES.ADMIN) as RequestHandler,
   validateCodeUpdate as RequestHandler,
-  updateCode as RequestHandler,
+  guardDocumentWrite(updateCode),
 );
 router.patch(
   "/employee/:id/return",
   authenticateToken as RequestHandler,
   RequireRole(ROLES.DEV, ROLES.SUPER_ADMIN, ROLES.ADMIN) as RequestHandler,
   validateReturnForCorrection as RequestHandler,
-  returnForCorrection as RequestHandler,
+  guardDocumentWrite(returnForCorrection),
 );
 router.delete(
   "/employee/:id",
   authenticateToken as RequestHandler,
   RequireRole(ROLES.DEV, ROLES.SUPER_ADMIN) as RequestHandler,
-  deleteEmployee as RequestHandler,
+  guardDocumentWrite(deleteEmployee),
 );
 
 router.put(
@@ -156,7 +157,7 @@ router.put(
   authenticateToken as RequestHandler,
   RequireRole(ROLES.DEV, ROLES.SUPER_ADMIN, ROLES.ADMIN) as RequestHandler,
   validateEmployeeUpdate as RequestHandler,
-  adminUpdateEmployee as RequestHandler,
+  guardDocumentWrite(adminUpdateEmployee),
 );
 router.post(
   "/employee/update-request",
@@ -167,7 +168,7 @@ router.post(
     ROLES.ADMIN,
     ROLES.SUPERVISOR,
   ) as RequestHandler,
-  requestUpdate as RequestHandler,
+  guardDocumentWrite(requestUpdate),
 );
 
 export default router;
