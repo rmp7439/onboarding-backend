@@ -18,7 +18,7 @@ function claims(t){return JSON.parse(Buffer.from(t.split(".")[1],"base64url").to
 let stage="startup";
 async function main(){
  const [action,workspace,fixture]=process.argv.slice(2);
- assert.ok(["prepare","verify","apply","rollback","recover-original","recover-candidate"].includes(action)&&workspace);
+ assert.ok(["preflight","prepare","verify","apply","rollback","recover-original","recover-candidate"].includes(action)&&workspace);
  assert.equal(process.env.RETRO_DISPOSABLE_DB,"yes");
  assert.equal(process.env.RETRO_EXCLUSIVE_SYNTHETIC,"yes");
  const url=process.env.RETRO_TEST_DATABASE_URL;
@@ -73,7 +73,7 @@ async function main(){
  async writeMetadata(state){await reconcileSize(db,plan,state==="original")}
  };
  try{
-   if(action==="prepare"){
+   if(action==="prepare"||action==="preflight"){
      stage="fixture_validation";
      assert.ok(fixture);
      const original=await readFile(join(resolve(fixture),"original.pdf")),candidate=await readFile(join(resolve(fixture),"candidate.pdf"));
@@ -81,6 +81,12 @@ async function main(){
      stage="cloud_fixture_read";
      const h=await request(new HeadObjectCommand(target));baseline=metadata(h);
      assert.equal(hash(await readStorage()),ORIGINAL);
+     if(action==="preflight"){
+       stage="local_database_read";
+       const rows=await db.$queryRaw`SELECT current_database() AS name,phase,(SELECT count(*) FROM retro_maintenance.active) AS active FROM retro_maintenance.gate WHERE id=1`;
+       assert.ok(rows.length===1&&rows[0].name==="retro_maintenance_test"&&rows[0].phase==="open"&&rows[0].active===0n);
+       console.log(JSON.stringify({preflight:"ok",storage:"original",localGate:"open"}));return;
+     }
      // Reuse only the exact synthetic rows left by the prior integration test.
      stage="local_database_prepare";
      await db.$transaction(async tx=>{
@@ -108,4 +114,4 @@ async function main(){
    console.log(JSON.stringify(await inspectSynthetic(root,ports),null,2));
  }finally{s3.destroy();await db.$disconnect()}
 }
-main().catch(err=>{const safe=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,64}$/.test(v)?v:undefined;console.error(JSON.stringify({stage,error_type:safe(err?.name),code:safe(err?.code),http_status:Number.isInteger(err?.$metadata?.httpStatusCode)?err.$metadata.httpStatusCode:undefined}));console.error("Synthetic integration stopped. Inspect journal and remote state before any retry. No secrets printed.");process.exitCode=1});
+main().catch(err=>{const safe=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,64}$/.test(v)?v:undefined;console.log(JSON.stringify({stage,error_type:safe(err?.name),code:safe(err?.code),http_status:Number.isInteger(err?.$metadata?.httpStatusCode)?err.$metadata.httpStatusCode:undefined}));console.log("Synthetic integration stopped. Inspect journal and remote state before any retry. No secrets printed.");process.exitCode=1});
