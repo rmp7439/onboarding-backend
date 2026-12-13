@@ -28,14 +28,11 @@ async function main(){
  stage="credential_input";
  const chunks=[];let n=0;
  for await(const chunk of process.stdin){const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk,"utf8");n+=bytes.length;if(n>32768)throw Error("credential input too large");chunks.push(bytes)}
- const {anon,password}=JSON.parse(Buffer.concat(chunks).toString("utf8").replace(/^\uFEFF/,""));
  stage="credential_validation";
- assert.ok(typeof anon==="string"&&typeof password==="string"&&password.length>0);
- assert.ok(anon.split(".").length===3,"Legacy anon JWT required");
- const ac=claims(anon);assert.ok(ac.role==="anon"&&ac.ref===REF);
+ const {anon,password}=require("./retro-credentials.cjs").parseCredentials(Buffer.concat(chunks),REF);
  stage="authentication";
  const login=await fetch("https://"+REF+".supabase.co/auth/v1/token?grant_type=password",{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{apikey:anon,"Content-Type":"application/json"},body:JSON.stringify({email:"docfix-retro@example.com",password})});
- if(!login.ok)throw Error("test authentication failed");
+ if(!login.ok){const e=Error("test authentication failed");e.code="AUTH_HTTP_"+login.status;throw e;}
  const session=await login.json();
  const tc=claims(session.access_token);assert.ok(session.user.id===UID&&tc.sub===UID&&tc.role==="authenticated");
  stage="client_setup";

@@ -1,0 +1,5 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const {parseCredentials}=require('../scripts/retro-credentials.cjs');
+const ref='sefiqazidtyupcybgzne';const token=(role='anon',r=ref)=>'eyJhbGciOiJIUzI1NiJ9.'+Buffer.from(JSON.stringify({role,ref:r})).toString('base64url')+'.fake';const raw=(anon,password=' päss 🔑 ')=>Buffer.from(JSON.stringify({anon,password}));
+test('trim key but preserve Unicode password',()=>assert.deepEqual(parseCredentials(raw(' '+token()+'\r\n'),ref),{anon:token(),password:' päss 🔑 '}));
+test('BOM accepted',()=>assert.equal(parseCredentials(Buffer.concat([Buffer.from([239,187,191]),raw(token())]),ref).anon,token()));
+for(const [name,buf,code] of [['wrong role',raw(token('service_role')),'ANON_ROLE_REQUIRED'],['wrong project',raw(token('anon','other')),'PROJECT_REF_MISMATCH'],['one character',raw('*'),'LEGACY_JWT_REQUIRED'],['empty password',raw(token(),''),'MISSING_CREDENTIALS'],['malformed payload',raw('a.b.c'),'INVALID_JWT_PAYLOAD'],['bad JSON',Buffer.from('{'),'INVALID_CREDENTIAL_JSON']])test(name,()=>assert.throws(()=>parseCredentials(buf,ref),{code}));
