@@ -15,6 +15,7 @@ const PATH="employees/synthetic/documents/sample.pdf";
 const hash=b=>createHash("sha256").update(b).digest("hex");
 const plan={path:PATH,mime:"application/pdf",originalBytes:786870,candidateBytes:629408,originalHash:ORIGINAL,candidateHash:CANDIDATE,references:[{kind:"document",id:"d"},{kind:"update_document",id:"u"}]};
 function claims(t){return JSON.parse(Buffer.from(t.split(".")[1],"base64url").toString("utf8"))}
+let stage="startup";
 async function main(){
  const [action,workspace,fixture]=process.argv.slice(2);
  assert.ok(["prepare","verify","apply","rollback","recover-original","recover-candidate"].includes(action)&&workspace);
@@ -24,14 +25,17 @@ async function main(){
  const u=new URL(url);
  assert.ok(["localhost","127.0.0.1","[::1]"].includes(u.hostname)&&u.pathname==="/retro_maintenance_test"&&!u.search&&!u.hash);
  // Credentials passed over stdin by the operator wrapper, never via argv.
+ stage="credential_input";
  const chunks=[];let n=0;
  for await(const chunk of process.stdin){n+=chunk.length;if(n>32768)throw Error("credential input too large");chunks.push(chunk)}
  const {anon,password}=JSON.parse(Buffer.concat(chunks).toString("utf8"));
  const ac=claims(anon);assert.ok(ac.role==="anon"&&ac.ref===REF);
+ stage="authentication";
  const login=await fetch("https://"+REF+".supabase.co/auth/v1/token?grant_type=password",{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{apikey:anon,"Content-Type":"application/json"},body:JSON.stringify({email:"docfix-retro@example.com",password})});
  if(!login.ok)throw Error("test authentication failed");
  const session=await login.json();
  const tc=claims(session.access_token);assert.ok(session.user.id===UID&&tc.sub===UID&&tc.role==="authenticated");
+ stage="client_setup";
  const s3=new S3Client({region:"ap-south-1",endpoint:"https://"+REF+".storage.supabase.co/storage/v1/s3",forcePathStyle:true,maxAttempts:1,requestChecksumCalculation:"WHEN_REQUIRED",responseChecksumValidation:"WHEN_REQUIRED",credentials:{accessKeyId:REF,secretAccessKey:anon,sessionToken:session.access_token}});
  const db=new PrismaClient({datasourceUrl:url});
  const root=resolve(workspace);
@@ -70,12 +74,15 @@ async function main(){
  };
  try{
    if(action==="prepare"){
+     stage="fixture_validation";
      assert.ok(fixture);
      const original=await readFile(join(resolve(fixture),"original.pdf")),candidate=await readFile(join(resolve(fixture),"candidate.pdf"));
      assert.ok(hash(original)===ORIGINAL&&hash(candidate)===CANDIDATE);
+     stage="cloud_fixture_read";
      const h=await request(new HeadObjectCommand(target));baseline=metadata(h);
      assert.equal(hash(await readStorage()),ORIGINAL);
      // Reuse only the exact synthetic rows left by the prior integration test.
+     stage="local_database_prepare";
      await db.$transaction(async tx=>{
        const gate=await tx.$queryRaw`SELECT phase FROM retro_maintenance.gate WHERE id=1 FOR UPDATE`;
        assert.ok(gate.length===1&&gate[0].phase==="open");
@@ -88,14 +95,17 @@ async function main(){
        await tx.$executeRaw`UPDATE "UpdateDocument" SET "fileSize"=${plan.originalBytes} WHERE id='u'`;
        await tx.$executeRaw`UPDATE retro_maintenance.gate SET phase='locked' WHERE id=1`;
      });
+     stage="workspace_creation";
      await prepareSynthetic(root,plan,original,candidate);
      const {open}=require("node:fs/promises");const f=await open(join(root,"cloud-metadata.json"),"wx",0o600);try{await f.writeFile(baseline);await f.sync()}finally{await f.close()}
-   }else baseline=await readFile(join(root,"cloud-metadata.json"),"utf8");
+   }else { stage="workspace_read"; baseline=await readFile(join(root,"cloud-metadata.json"),"utf8"); }
    if(["apply","rollback","recover-original","recover-candidate"].includes(action)){
      assert.equal(process.env.RETRO_APPROVED_HASH,CANDIDATE);
+     stage="execution";
      await executeSynthetic(root,ports,CANDIDATE,action==="apply"||action==="recover-candidate"?"candidate":"original",action.startsWith("recover-"));
    }
+   stage="final_verification";
    console.log(JSON.stringify(await inspectSynthetic(root,ports),null,2));
  }finally{s3.destroy();await db.$disconnect()}
 }
-main().catch(()=>{console.error("Synthetic integration stopped. Inspect journal and remote state before any retry. No secrets printed.");process.exitCode=1});
+main().catch(err=>{const safe=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,64}$/.test(v)?v:undefined;console.error(JSON.stringify({stage,error_type:safe(err?.name),code:safe(err?.code),http_status:Number.isInteger(err?.$metadata?.httpStatusCode)?err.$metadata.httpStatusCode:undefined}));console.error("Synthetic integration stopped. Inspect journal and remote state before any retry. No secrets printed.");process.exitCode=1});
