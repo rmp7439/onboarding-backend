@@ -18,7 +18,9 @@ function claims(t){return JSON.parse(Buffer.from(t.split(".")[1],"base64url").to
 let stage="startup";
 async function main(){
  const [action,workspace,fixture]=process.argv.slice(2);
- assert.ok(["preflight","prepare","verify","apply","rollback","recover-original","recover-candidate"].includes(action)&&workspace);
+ const {inject,points}=require("./retro-inject.cjs");
+ const injection=action.startsWith("inject-")?action.slice(7):null;
+ assert.ok(["preflight","prepare","verify","apply","rollback","recover-original","recover-candidate",...points.map(p=>"inject-"+p)].includes(action)&&workspace);
  assert.equal(process.env.RETRO_DISPOSABLE_DB,"yes");
  assert.equal(process.env.RETRO_EXCLUSIVE_SYNTHETIC,"yes");
  const url=process.env.RETRO_TEST_DATABASE_URL;
@@ -105,9 +107,21 @@ async function main(){
      await prepareSynthetic(root,plan,original,candidate);
      const {open}=require("node:fs/promises");const f=await open(join(root,"cloud-metadata.json"),"wx",0o600);try{await f.writeFile(baseline);await f.sync()}finally{await f.close()}
    }else { stage="workspace_read"; baseline=await readFile(join(root,"cloud-metadata.json"),"utf8"); }
-   if(["apply","rollback","recover-original","recover-candidate"].includes(action)){
+   if(injection||["apply","rollback","recover-original","recover-candidate"].includes(action)){
      assert.equal(process.env.RETRO_APPROVED_HASH,CANDIDATE);
      stage="execution";
+     if(injection){
+       assert.equal(process.env.RETRO_ALLOW_INJECTION,"yes");
+       const before=await inspectSynthetic(root,ports);
+       assert.ok(before.storage==="original"&&before.metadata==="original"&&before.journal.stage==="verified"&&before.journal.target==="original");
+       try{await executeSynthetic(root,inject(ports,injection),CANDIDATE,"candidate");throw Error("Injection did not interrupt")}
+       catch(e){if(e.code!=="INJECTED_"+injection.toUpperCase().replaceAll("-","_"))throw e;}
+       const check=await inspectSynthetic(root,ports);
+       assert.equal(check.storage,"candidate");
+       assert.equal(check.metadata,injection==="after-metadata"?"candidate":"original");
+       assert.equal(check.journal.stage,injection==="after-storage"?"storage_pending":"metadata_pending");
+       console.log(JSON.stringify({intentionalInterruption:injection,...check},null,2));return;
+     }
      await executeSynthetic(root,ports,CANDIDATE,action==="apply"||action==="recover-candidate"?"candidate":"original",action.startsWith("recover-"));
    }
    stage="final_verification";
