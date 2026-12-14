@@ -23,11 +23,11 @@ export class UploadService {
 
     const oldFilename = employee.selfieFilename;
     const timestamp = Date.now();
-    const storagePath = `employees/${employeeId}/selfie_${timestamp}.jpg`;
+    const objectPath = `employees/${employeeId}/selfie_${timestamp}_${crypto.randomUUID()}.jpg`;
 
-    await StorageService.upload(
+    const storagePath = await StorageService.upload(
       processedMetadata.buffer,
-      storagePath,
+      objectPath,
       processedMetadata.mimeType,
     );
 
@@ -99,7 +99,7 @@ export class UploadService {
     const lastName = employee.surname.trim().toUpperCase().replace(/\s+/g, "_");
 
     const timestamp = Date.now();
-    const randomStr = Math.random().toString(36).substring(2, 8);
+    const randomStr = crypto.randomUUID();
     const slotStr = slotId ? `_${slotId.toUpperCase()}` : "";
     const targetFilename = `${firstName}_${lastName}_${suffix}${slotStr}_${timestamp}_${randomStr}.pdf`;
 
@@ -109,11 +109,11 @@ export class UploadService {
         file.mimetype,
       );
 
-    const storagePath = `employees/${employeeId}/documents/${targetFilename}`;
+    const objectPath = `employees/${employeeId}/documents/${targetFilename}`;
 
-    await StorageService.upload(
+    const storagePath = await StorageService.upload(
       processedMetadata.buffer,
-      storagePath,
+      objectPath,
       processedMetadata.mimeType,
     );
 

@@ -309,3 +309,13 @@ enum UpdateRequestStatus {
   REJECTED
   RETURNED_FOR_CORRECTION
 }
+model EmpStorageCapacity {
+  id             Int      @id
+  supabaseBytes  BigInt
+  awsBytes       BigInt
+  switched       Boolean  @default(false)
+  bucket         String
+  projectUrl     String
+  supabaseBucket String
+  updatedAt      DateTime @default(now()) @db.Timestamptz(6)
+}

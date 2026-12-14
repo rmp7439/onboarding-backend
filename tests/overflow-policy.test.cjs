@@ -1,0 +1,14 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { chooseDestination, locate } = require("../dist/services/storage/overflow-policy");
+const state = (supabaseBytes=0n, awsBytes=0n, switched=false) => ({supabaseBytes,awsBytes,switched});
+test("Supabase first, exact fit",()=>assert.equal(chooseDestination(state(900n),80n,980n,1000n),"supabase"));
+test("next byte spills",()=>assert.equal(chooseDestination(state(980n),1n,980n,1000n),"s3"));
+test("oversized next file spills",()=>assert.equal(chooseDestination(state(975n),6n,980n,1000n),"s3"));
+test("sticky switch",()=>assert.equal(chooseDestination(state(0n,10n,true),1n,980n,1000n),"s3"));
+test("AWS cap exact fit",()=>assert.equal(chooseDestination(state(0n,999n,true),1n,980n,1000n),"s3"));
+test("AWS cap rejects",()=>assert.throws(()=>chooseDestination(state(0n,1000n,true),1n,980n,1000n)));
+test("invalid sizes and limits reject",()=>{for(const n of [0n,-1n])assert.throws(()=>chooseDestination(state(),n,980n,1000n));assert.throws(()=>chooseDestination(state(),1n,1000000001n,1000n));});
+test("legacy references are unchanged",()=>assert.deepEqual(locate("employees/a/doc.pdf"),{provider:"supabase",key:"employees/a/doc.pdf"}));
+test("AWS reference retains file extension",()=>assert.deepEqual(locate("s3:employees/a/doc.pdf"),{provider:"s3",key:"employees/a/doc.pdf"}));
+test("reject malformed AWS locations",()=>{for(const k of ["s3:other/a","s3:employees/../a","s3:employees//a","s3:employees/a\\b"])assert.throws(()=>locate(k));});
