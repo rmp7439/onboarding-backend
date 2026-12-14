@@ -15,3 +15,14 @@ VALUES (1, :verified_supabase_bytes, :verified_aws_bytes, FALSE, :aws_bucket, :s
 Placeholders above are illustrative, not runnable SQL. Do not seed using stale estimates. Disable writes / drain old replicas before switching the flag; verify no bypass writers. Deletions and failed writes do not restore headroom; reconciliation is a separate controlled operator activity. Failed DB writes can leave objects, conservatively counted; do not auto-delete an ambiguous committed reference. Existing orphan / missing-reference issues are not fixed here. The AWS byte ceiling does not cap request or egress costs.
  
 Qualification gates: dependency lockfile, clean npm ci, Prisma generation/build, existing tests, policy tests, real disposable PostgreSQL concurrency tests, Node AWS signed download/privacy tests against synthetic bucket, mixed-provider endpoint/merge/update/selfie/delete tests, rollback drill and baseline verification. Do not merge or deploy before these pass.
+
+## Deployment safety checklist
+1. Keep this branch isolated until CI passes and synthetic mixed-provider tests are reviewed. No real data in test buckets.
+2. Create a separate production bucket and scoped IAM identity; confirm no expiration rules, public access blocked, encryption and backups. Revoke the test key after final qualification.
+3. Verify client authorization and residency for all services, not merely S3. Set an AWS budget alert and an independent storage allocation cap. Request and egress costs are not capped by allocation.
+4. Use a planned maintenance window to block uploads and drain every old worker. Apply the additive migration using the normal reviewed migration workflow. Verify the singleton does not already exist. Measure organization-wide storage at quiescence, including orphaned objects and other buckets; seed only once.
+5. Configure the new release with all EMP variables and enable overflow only after checking bucket identity, baseline, and the absence of bypass writers. Verify signed URLs and old records, then reopen uploads.
+6. Rollback: before any AWS writes, the previous binary may be restored only after draining and checking no S3 references exist. After AWS writes, never revert to a Supabase-only reader. Freeze uploads instead; retain AWS credentials and bucket, use a compatible reader, and reconcile the ledger before resuming. Turning the flag off resumes unmetered legacy writes, so it is NOT a safe emergency write pause.
+7. Do not delete existing objects as part of rollout. Existing orphan cleanup and missing paths are separate issues; upload failures may leave conservatively counted orphan objects.
+ 
+The application regression suite uses mocked cloud and database calls with real application services and PDF merging. It complements, but does not substitute for, disposable PostgreSQL and live synthetic AWS testing or a staging HTTP/mobile/admin smoke test.
