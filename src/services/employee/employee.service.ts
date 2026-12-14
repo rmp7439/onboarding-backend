@@ -27,11 +27,21 @@ type EmployeeWithRejectReason = Employee & {
   rejectReason?: string | null;
 };
 
+// File references are server-owned; only upload services may assign them.
+function rejectStorageFields(data: object) {
+  for (const key of ["selfieFilename", "selfieMimeType", "selfieSize", "documents", "UpdateRequest", "id"]) {
+    if (Object.prototype.hasOwnProperty.call(data, key)) {
+      throw new AppError("Storage metadata cannot be supplied directly.", 400);
+    }
+  }
+}
+
 export class EmployeeService {
   static async registerEmployee(
     data: Prisma.EmployeeCreateInput,
     createdByUserId?: string,
   ): Promise<Employee> {
+    rejectStorageFields(data);
     data.aadhaar =
       typeof data.aadhaar === "string" && data.aadhaar.trim() !== ""
         ? data.aadhaar.trim()
@@ -319,30 +329,34 @@ export class EmployeeService {
   }
 
   static async deleteEmployee(id: string, actor: ActorContext): Promise<void> {
-    const employee = await prisma.employee.findUnique({
-      where: { id },
-      include: { documents: true },
-    });
-
-    if (!employee) throw new Error("Employee not found.");
-
-    const filePaths: string[] = [];
-    if (employee.selfieFilename) filePaths.push(employee.selfieFilename);
-    employee.documents.forEach((doc) => {
-      if (doc.storedFilename) filePaths.push(doc.storedFilename);
-    });
-
-    await prisma.$transaction(async (tx) => {
+    const { employee, filePaths } = await prisma.$transaction(async (tx) => {
+      const employee = await tx.employee.findUnique({
+        where: { id },
+        include: { documents: true, UpdateRequest: { include: { UpdateDocument: true } } },
+      });
+      if (!employee) throw new Error("Employee not found.");
+      const paths = new Set<string>();
+      if (employee.selfieFilename) paths.add(employee.selfieFilename);
+      for (const doc of employee.documents) if (doc.storedFilename) paths.add(doc.storedFilename);
+      for (const request of employee.UpdateRequest) {
+        for (const doc of request.UpdateDocument) if (doc.storedFilename) paths.add(doc.storedFilename);
+      }
       await tx.employee.delete({ where: { id } });
+      return { employee, filePaths: Array.from(paths) };
     });
 
-    if (filePaths.length > 0) {
-      for (const path of filePaths) {
-        try {
-          await StorageService.delete(path);
-        } catch (e) {
-          console.error(`Storage cleanup failed for ${path}`, e);
-        }
+    for (const path of filePaths) {
+      try {
+        // Do not delete a legacy shared object that another surviving row references.
+        const [documents, updates, selfies] = await Promise.all([
+          prisma.document.count({ where: { storedFilename: path } }),
+          prisma.updateDocument.count({ where: { storedFilename: path } }),
+          prisma.employee.count({ where: { selfieFilename: path } }),
+        ]);
+        if (documents + updates + selfies === 0) await StorageService.delete(path);
+      } catch {
+        // No private path or signed URL in logs. Do not reclaim ledger bytes.
+        logger.warn("Employee storage cleanup failed; operator reconciliation required");
       }
     }
 
@@ -429,6 +443,7 @@ export class EmployeeService {
     id: string,
     data: Prisma.EmployeeUpdateInput,
   ): Promise<Employee> {
+    rejectStorageFields(data);
     await this.getEmployeeById(id);
 
     if (data.aadhaar !== undefined) {
@@ -636,6 +651,7 @@ export class EmployeeService {
     data: Prisma.EmployeeUpdateInput,
     actor: ActorContext,
   ): Promise<Employee> {
+    rejectStorageFields(data);
     const employee = await this.getEmployeeById(id);
 
     if (data.aadhaar !== undefined) {

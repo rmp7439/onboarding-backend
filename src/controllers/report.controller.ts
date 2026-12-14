@@ -190,7 +190,7 @@ export const downloadReportDocument = async (
           mergedPdf.addPage(page);
         });
       } catch (err) {
-        console.error(`[ERROR] Failed to process document ID ${doc.id}:`, err);
+        console.error(`[ERROR] Failed to process document ID ${doc.id}`);
         res
           .status(500)
           .send("Corrupted source document encountered. Cannot generate PDF.");

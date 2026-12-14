@@ -8,6 +8,7 @@ import { permanentConfig, putPermanent, deletePermanent, signPermanent } from ".
 const unavailable = () => new AppError("Document storage temporarily unavailable. Please retry.", 503);
 export class StorageService {
   static async upload(buffer: Buffer, path: string, contentType: string): Promise<string> {
+    if (process.env.EMP_STORAGE_WRITE_PAUSE === "true") throw unavailable();
     const enabled = process.env.EMP_STORAGE_OVERFLOW === "true";
     if (!enabled) {
       const { error } = await supabase.storage.from(process.env.SUPABASE_BUCKET!).upload(path, buffer, { contentType, upsert: true });

@@ -100,3 +100,48 @@ test("individual document and selfie redirects route by saved reference",async t
  await downloadDocument({params:{id:"a"}},res);await downloadSelfie({params:{id:"a"}},res);
  assert.deepEqual(urls,["https://supabase.invalid/"+old,"https://aws.invalid/employees/synthetic/photo.jpg"]);
 });
+
+const {EmployeeService}=require("../dist/services/employee/employee.service");
+const {UpdateRequestAdminService}=require("../dist/services/employee/update-request.service");
+const {ActivityLogService}=require("../dist/services/logging/activity-log.service");
+const actor={id:"synthetic",name:"Synthetic",email:"synthetic@example.invalid",role:"ADMIN"};
+test("approved update preserves both provider references and does not delete live objects",async t=>{
+ const docs=[{type:"PAN",storedFilename:old,originalFilename:"old.pdf",mimeType:"application/pdf",fileSize:3,fileExtension:"pdf"},{type:"PAN",storedFilename:fresh,originalFilename:"new.pdf",mimeType:"application/pdf",fileSize:4,fileExtension:"pdf"}];
+ const created=[];const calls=[];
+ const tx={updateRequest:{findUnique:async()=>({id:"request",employeeId:"synthetic",status:"PENDING",updateCategory:"OTHER_UPDATES",updateData:{},firstName:"Test",surname:"Employee"}),update:async({data})=>data},updateDocument:{findMany:async()=>docs},document:{deleteMany:async()=>calls.push("replace"),create:async({data})=>created.push(data)}};
+ mock(t,prisma,"$transaction",async fn=>fn(tx));mock(t,ActivityLogService,"logAction",async()=>{});
+ mock(t,StorageService,"delete",async()=>{throw Error("must not delete shared update objects");});
+ const result=await UpdateRequestAdminService.acceptUpdateRequest("request",actor);
+ assert.equal(result.status,"APPROVED");assert.deepEqual(created.map(d=>d.storedFilename),[old,fresh]);assert.deepEqual(calls,["replace"]);
+});
+test("employee deletion covers update files and deduplicates, retains shared paths",async t=>{
+ const selfie="s3:employees/synthetic/selfie.jpg",pending="s3:employees/synthetic/pending.pdf";
+ const calls=[];
+ const tx={employee:{findUnique:async()=>({id:"synthetic",firstName:"Test",surname:"Employee",status:"PENDING",selfieFilename:selfie,documents:[{storedFilename:old},{storedFilename:fresh}],UpdateRequest:[{UpdateDocument:[{storedFilename:fresh},{storedFilename:pending}]}]}),delete:async()=>calls.push("db-delete")}};
+ mock(t,prisma,"$transaction",async fn=>fn(tx));
+ mock(t,prisma.document,"count",async({where})=>where.storedFilename===old?1:0);
+ mock(t,prisma.updateDocument,"count",async()=>0);mock(t,prisma.employee,"count",async()=>0);
+ mock(t,StorageService,"delete",async path=>calls.push(path));mock(t,ActivityLogService,"logAction",async()=>{});
+ await EmployeeService.deleteEmployee("synthetic",actor);
+ assert.deepEqual(calls,["db-delete",selfie,fresh,pending]);
+});
+test("database deletion failure never deletes remote files",async t=>{
+ mock(t,prisma,"$transaction",async()=>{throw Error("db failure");});
+ mock(t,StorageService,"delete",async()=>{assert.fail("remote delete before commit");});
+ await assert.rejects(EmployeeService.deleteEmployee("synthetic",actor),/db failure/);
+});
+test("client supplied storage references rejected on employee writes",async t=>{
+ for(const key of ["selfieFilename","selfieMimeType","selfieSize","documents","UpdateRequest","id"]){
+  const data={[key]:"s3:employees/other/file.pdf"};
+  await assert.rejects(EmployeeService.registerEmployee(data),{statusCode:400});
+  await assert.rejects(EmployeeService.updateEmployee("synthetic",data),{statusCode:400});
+  await assert.rejects(EmployeeService.adminUpdateEmployee("synthetic",data,actor),{statusCode:400});
+ }
+});
+test("emergency pause blocks both legacy and overflow uploads but permits reads",async t=>{
+ const previous=process.env.EMP_STORAGE_WRITE_PAUSE;process.env.EMP_STORAGE_WRITE_PAUSE="true";t.after(()=>{if(previous===undefined)delete process.env.EMP_STORAGE_WRITE_PAUSE;else process.env.EMP_STORAGE_WRITE_PAUSE=previous;});
+ const {calls}=store(t);
+ for(const mode of ["false","true"]){flag(t,mode);await assert.rejects(StorageService.upload(Buffer.from("x"),old,"application/pdf"),{statusCode:503});}
+ assert.equal(await StorageService.getSignedUrl(fresh),"https://aws.invalid/employees/synthetic/new.pdf");
+ assert.deepEqual(calls,[["s3-sign","employees/synthetic/new.pdf"]]);
+});

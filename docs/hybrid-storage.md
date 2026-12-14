@@ -26,3 +26,9 @@ Qualification gates: dependency lockfile, clean npm ci, Prisma generation/build,
 7. Do not delete existing objects as part of rollout. Existing orphan cleanup and missing paths are separate issues; upload failures may leave conservatively counted orphan objects.
  
 The application regression suite uses mocked cloud and database calls with real application services and PDF merging. It complements, but does not substitute for, disposable PostgreSQL and live synthetic AWS testing or a staging HTTP/mobile/admin smoke test.
+
+## Final code audit notes
+- EMP_STORAGE_WRITE_PAUSE=true blocks new StorageService uploads in this binary regardless of overflow mode. Reads and deletes continue. It is not a distributed drain: stop old replicas and wait for admitted requests before baseline or rollback.
+- Employee create/update/admin-update rejects client-owned storage metadata and nested document/update relations. Confirm staging clients do not send these fields (including id) on normal forms.
+- Employee deletion collects selfie, current and update-document references before cascade, deduplicates, and checks surviving references before remote delete. Cleanup failures remain possible; no automatic quota refund. This is not a transactional remote deletion or durable cleanup queue. A concurrent upload during employee deletion can leave an orphan; existing replacement approval also leaves superseded files. Do not delete historical objects or reconcile automatically.
+- AWS read routing remains independent of the write flag; AWS bucket identity must remain stable. No automatic rollback to legacy writer. Signed links are bearer credentials; avoid logging them. Actual organization usage, direct writers, client authorization, backup/restore, IAM isolation, budget alerts, staging client compatibility, and live operational cutover remain operator gates.
