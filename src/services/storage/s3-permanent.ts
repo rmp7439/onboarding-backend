@@ -1,5 +1,19 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { SignatureV4 } from "@smithy/signature-v4";
+import { createHash, createHmac } from "node:crypto";
+
+// Smithy signer uses the Node crypto implementation, including HMAC key derivation.
+class Sha256 {
+  private hash;
+  constructor(private readonly secret?: Uint8Array | string) {
+    this.hash = this.makeHash();
+  }
+  private makeHash() { return this.secret === undefined ? createHash("sha256") : createHmac("sha256", this.secret); }
+  update(data: Uint8Array | string) { this.hash.update(data); }
+  async digest(): Promise<Uint8Array> { return this.hash.digest(); }
+  reset() { this.hash = this.makeHash(); }
+}
+const encode = (s: string) => encodeURIComponent(s).replace(/[!\x27()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
 
 export function permanentConfig() {
   const bucket = process.env.EMP_AWS_BUCKET;
@@ -28,6 +42,17 @@ export async function deletePermanent(key: string) {
 export async function signPermanent(key: string, expiresIn: number) {
   if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 3600) throw new Error("Invalid URL expiry");
   const { bucket, client } = permanentConfig();
-  try { return await getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn }); }
+  try {
+    const host = bucket + ".s3.ap-south-1.amazonaws.com";
+    const path = "/" + key.split("/").map(encode).join("/");
+    const signer = new SignatureV4({ credentials: client.config.credentials, region: "ap-south-1", service: "s3", sha256: Sha256, uriEscapePath: false });
+    const signed = await signer.presign({ method: "GET", protocol: "https:", hostname: host, path, headers: { host, "x-amz-content-sha256": "UNSIGNED-PAYLOAD" }, query: {} }, { expiresIn });
+    const query = new URLSearchParams();
+    for (const [name, value] of Object.entries(signed.query ?? {})) {
+      if (Array.isArray(value)) for (const v of value) query.append(name, v);
+      else if (value != null) query.append(name, value);
+    }
+    return "https://" + host + path + "?" + query.toString();
+  }
   finally { client.destroy(); }
 }

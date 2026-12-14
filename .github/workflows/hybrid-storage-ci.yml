@@ -1,0 +1,37 @@
+name: Hybrid storage checks
+on:
+  push:
+    branches: [hybrid-storage-dev]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hybrid_test
+          POSTGRES_PASSWORD: hybrid_test
+          POSTGRES_DB: hybrid_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hybrid_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://hybrid_test:hybrid_test@localhost:5432/hybrid_test
+      EMP_DISPOSABLE_TEST: 'yes'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npx prisma generate
+      - run: npm run build
+      - run: node --test tests/docfix.test.cjs tests/overflow-policy.test.cjs tests/overflow-postgres.test.cjs tests/overflow-signing.test.cjs
