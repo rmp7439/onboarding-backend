@@ -41,7 +41,9 @@ export async function mergeEmployeeDocumentsHelper(
         ) {
           image = await mergedPdf.embedPng(buffer);
         } else {
-          image = await mergedPdf.embedJpg(buffer);
+          // pdf-lib JPEG parsing may inspect the backing ArrayBuffer from offset zero.
+          // Copy only this file into an independent, zero-offset Uint8Array.
+          image = await mergedPdf.embedJpg(Uint8Array.from(buffer));
         }
 
         const page = mergedPdf.addPage([A4_WIDTH, A4_HEIGHT]);
@@ -54,7 +56,8 @@ export async function mergeEmployeeDocumentsHelper(
         });
       }
     } catch (err) {
-      console.error(`[ERROR] Failed to process document ID ${doc.id}:`, err);
+      // Axios errors can contain signed URLs; do not log the raw exception.
+      console.error(`[ERROR] Failed to process document ID ${doc.id}`);
       throw new Error(
         `Corrupted source document encountered for ID: ${doc.id}`,
       );
