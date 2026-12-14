@@ -5,11 +5,11 @@ import { createHash, createHmac } from "node:crypto";
 // Smithy signer uses the Node crypto implementation, including HMAC key derivation.
 class Sha256 {
   private hash;
-  constructor(private readonly secret?: Uint8Array | string) {
+  constructor(private readonly secret?: ArrayBuffer | ArrayBufferView | string) {
     this.hash = this.makeHash();
   }
-  private makeHash() { return this.secret === undefined ? createHash("sha256") : createHmac("sha256", this.secret); }
-  update(data: Uint8Array | string) { this.hash.update(data); }
+  private makeHash() { return this.secret === undefined ? createHash("sha256") : createHmac("sha256", typeof this.secret === "string" ? this.secret : this.secret instanceof ArrayBuffer ? Buffer.from(this.secret) : Buffer.from(this.secret.buffer, this.secret.byteOffset, this.secret.byteLength)); }
+  update(data: ArrayBuffer | ArrayBufferView | string) { this.hash.update(typeof data === "string" ? data : data instanceof ArrayBuffer ? Buffer.from(data) : Buffer.from(data.buffer, data.byteOffset, data.byteLength)); }
   async digest(): Promise<Uint8Array> { return this.hash.digest(); }
   reset() { this.hash = this.makeHash(); }
 }
