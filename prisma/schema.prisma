@@ -125,6 +125,7 @@ model Document {
   id               String       @id @default(cuid())
   employeeId       String
   type             DocumentType
+  slotId           String?
   storedFilename   String
   originalFilename String
   mimeType         String
@@ -318,4 +319,35 @@ model EmpStorageCapacity {
   projectUrl     String
   supabaseBucket String
   updatedAt      DateTime @default(now()) @db.Timestamptz(6)
+}
+
+// Unfinished registrations are intentionally not Employee records.
+model RegistrationSubmission {
+  id        String   @id
+  ownerId   String
+  state     String   @default("ACTIVE")
+  form      Json?
+  slots     String[]
+  correctionEmployeeId String?
+  correctionRevision   String?
+  cleanupPaths         String[] @default([])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  files     RegistrationSubmissionFile[]
+
+  @@index([ownerId, state])
+  @@index([correctionEmployeeId, state])
+}
+
+model RegistrationSubmissionFile {
+  submissionId String
+  slot         String
+  path         String
+  filename     String
+  mimeType     String
+  size         Int
+  extension    String
+  submission   RegistrationSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@id([submissionId, slot])
 }

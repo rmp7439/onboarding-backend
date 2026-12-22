@@ -1,3 +1,4 @@
+import { resolveDocumentSlot } from "./document-slots";
 import { prisma } from '../../config/prisma';
 import { StorageService } from '../storage/storage.service';
 import { ActivityLogService, ActorContext } from '../logging/activity-log.service';
@@ -140,6 +141,7 @@ export class UpdateRequestAdminService {
               id: crypto.randomUUID(),
               employeeId: request.employeeId,
               type: doc.type,
+              slotId: resolveDocumentSlot(doc),
               storedFilename: doc.storedFilename,
               originalFilename: doc.originalFilename,
               mimeType: doc.mimeType,

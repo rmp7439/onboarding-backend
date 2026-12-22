@@ -1,3 +1,4 @@
+import { externalDeliveryAllowed } from '../config/runtimeIsolation';
 import { Request, Response } from 'express';
 import { Receiver } from '@upstash/qstash';
 import { ReminderService } from '../services/jobs/reminder.service';
@@ -6,6 +7,10 @@ import { logger } from '../utils/logger';
 
 export const triggerDailyPendingReminder = async (req: Request, res: Response): Promise<void> => {
   try {
+    if (!externalDeliveryAllowed()) {
+      res.status(403).json({ success: false, error: 'External reminders disabled outside production' });
+      return;
+    }
     logger.info('[QSTASH] Daily pending reminder request received');
 
     const signature = req.headers['upstash-signature'] as string;

@@ -1,9 +1,11 @@
+import { assertRuntimeIsolation } from '../config/runtimeIsolation';
 import { ReminderService } from "../services/jobs/reminder.service";
 import { prisma } from "../config/prisma";
 import { logger } from "../utils/logger";
 
 async function runDailyReminder(): Promise<void> {
   try {
+    assertRuntimeIsolation();
     const result = await ReminderService.runDailyPendingReminder();
     logger.info(`Standalone Job Execution Completed: ${JSON.stringify(result)}`);
     process.exitCode = 0;

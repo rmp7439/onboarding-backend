@@ -4,6 +4,7 @@ import { StorageService } from "../services/storage/storage.service";
 import { PDFDocument } from "pdf-lib";
 import { DocumentType, Document } from "@prisma/client";
 import axios from "axios";
+import { sortDocumentSlots } from "../services/employee/document-slots";
 
 export async function mergeEmployeeDocumentsHelper(
   documents: Document[],
@@ -12,7 +13,7 @@ export async function mergeEmployeeDocumentsHelper(
   const A4_WIDTH = 595.28;
   const A4_HEIGHT = 841.89;
 
-  for (const doc of documents) {
+  for (const doc of sortDocumentSlots(documents)) {
     try {
       const signedUrl = await StorageService.getSignedUrl(doc.storedFilename);
       const response = await axios.get(signedUrl, {

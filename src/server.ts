@@ -1,9 +1,11 @@
+import { assertRuntimeIsolation } from './config/runtimeIsolation';
 import app from './app';
 import { env } from './config/env';
 import { AuthService } from './services/auth/auth.service';
 
 const startServer = async (): Promise<void> => {
   try {
+    assertRuntimeIsolation();
     await AuthService.createInitialAdmin();
     
     app.listen(env.PORT, () => {

@@ -1,3 +1,4 @@
+import { externalDeliveryAllowed } from "../../config/runtimeIsolation";
 import { prisma } from "../../config/prisma";
 import { EmailService } from "../email/email.service";
 import { logger } from "../../utils/logger";
@@ -11,6 +12,7 @@ export class ReminderService {
     emailId?: string;
     duration?: number;
   }> {
+    if (!externalDeliveryAllowed()) return { success: true, sent: false, reason: "local_delivery_disabled" };
     const startTime = Date.now();
     const now = new Date();
     const jobKey = "DAILY_PENDING_REMINDER";
