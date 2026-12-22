@@ -20,6 +20,8 @@ test("employee export retains real Excel date values and uses hyphenated formats
   const previous = prisma.employee.findMany; t.after(() => { prisma.employee.findMany = previous; });
   prisma.employee.findMany = async () => [employee];
   const cell = await cells(await ReportService.exportExcel({}, "https://example.invalid"), "Employees");
+  assert.equal(cell("Nominee DOB").numFmt, "dd-mm-yyyy");
+  assert.equal(cell("Nominee DOB").value ?? "", "");
   for (const [key, value] of [["DOJ",joiningDate], ["DOB",dateOfBirth], ["APPLICATION DATE",uploadedAt]]) {
     assert.deepEqual(cell(key).value, value);
     assert.equal(cell(key).numFmt, key === "APPLICATION DATE" ? "dd-mm-yyyy hh:mm:ss" : "dd-mm-yyyy");
