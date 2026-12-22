@@ -62,3 +62,18 @@ Security and document-processing tests are under `tests/`. The DocFix workflow i
 ## Data handling
 
 Use synthetic records and documents for development. Never commit employee information, real identity documents, database dumps, credentials or production logs. Server-side authorization and deployment configuration must be reviewed before production use.
+
+### Isolated physical testing
+
+Start with a clean worktree and generate Prisma there. Do not copy a production .env.
+Non-production server/job startup validates the configuration **after** Prisma loads it:
+use a loopback PostgreSQL URL, loopback Supabase URL, a dedicated `emp-test-` bucket,
+local service key, no Resend/QStash credentials, and disabled DocFix/overflow.
+The email and push senders also refuse external delivery outside an explicitly
+production launch; the scheduled reminder endpoint/job is disabled locally.
+In-app local push notification records can still be tested without sending externally.
+Production launch must explicitly set NODE_ENV=production before loading the application,
+not merely in a repository .env. Do not point test processes at production or copy its credentials.
+
+Run the TypeScript security suite after `npm run build`; its production startup
+subprocess checks the compiled environment module.
