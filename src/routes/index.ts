@@ -14,12 +14,14 @@ import userRouter from './user.route';
 import unitRouter from './unit.route';
 import internalRouter from './internal.route';
 import updateRequestRouter from './update-request.route';
+import registrationSubmissionRouter from "./registration-submission.route";
 
 const router = Router();
 
 router.use('/health', healthRouter);
 
 router.use(updateRequestRouter);
+router.use(registrationSubmissionRouter);
 
 router.use(employeeRouter);
 
