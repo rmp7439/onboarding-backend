@@ -1,3 +1,4 @@
+import { externalDeliveryAllowed } from '../../config/runtimeIsolation';
 import { Resend } from 'resend';
 import { logger } from '../../utils/logger';
 
@@ -6,6 +7,10 @@ export class EmailService {
     subject: string,
     text: string
   ): Promise<{ id: string }> {
+    if (!externalDeliveryAllowed()) {
+      logger.info("External email suppressed outside production.");
+      return { id: "local-suppressed" };
+    }
     const apiKey = process.env.RESEND_API_KEY;
     const to = process.env.ADMIN_NOTIFICATION_EMAIL;
     const from = process.env.MAIL_FROM;
