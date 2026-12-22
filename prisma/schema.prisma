@@ -125,6 +125,7 @@ model Document {
   id               String       @id @default(cuid())
   employeeId       String
   type             DocumentType
+  slotId           String?
   storedFilename   String
   originalFilename String
   mimeType         String
@@ -327,11 +328,15 @@ model RegistrationSubmission {
   state     String   @default("ACTIVE")
   form      Json?
   slots     String[]
+  correctionEmployeeId String?
+  correctionRevision   String?
+  cleanupPaths         String[] @default([])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   files     RegistrationSubmissionFile[]
 
   @@index([ownerId, state])
+  @@index([correctionEmployeeId, state])
 }
 
 model RegistrationSubmissionFile {

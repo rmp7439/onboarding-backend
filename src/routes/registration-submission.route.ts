@@ -7,6 +7,7 @@ import { logger } from "../utils/logger";
 
 const router = Router();
 router.use("/registration-submissions", authenticateToken, RequireRole(ROLES.SUPERVISOR));
+router.use("/employee/:employeeId/correction-submission", authenticateToken, RequireRole(ROLES.SUPERVISOR));
 const endpoint = (fn: (req: Parameters<RequestHandler>[0], user: {id: string; role: string}) => Promise<unknown>): RequestHandler =>
   async (req, res, next) => {
     try { res.json({success: true, data: await fn(req, (req as any).user)}); }
@@ -18,6 +19,8 @@ const endpoint = (fn: (req: Parameters<RequestHandler>[0], user: {id: string; ro
       }
     }
   };
+router.get("/employee/:employeeId/correction-submission", endpoint((req, user) => service.correctionInfo(user, String(req.params.employeeId))));
+router.post("/employee/:employeeId/correction-submission", endpoint((req, user) => service.startCorrection(user, String(req.params.employeeId), String(req.body.id), req.body.revision, req.body.form, req.body.slots)));
 router.post("/registration-submissions", endpoint((req, user) => service.start(user, String(req.body.id), req.body.form, req.body.slots)));
 router.get("/registration-submissions/current", endpoint((_req, user) => service.current(user)));
 router.get("/registration-submissions/:id", endpoint((req, user) => service.get(user, String(req.params.id))));

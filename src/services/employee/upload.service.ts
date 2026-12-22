@@ -5,6 +5,7 @@ import { StorageService } from "../storage/storage.service";
 import { logger } from "../../utils/logger";
 import { AppError } from "../../utils/AppError";
 import crypto from "crypto";
+import { DOCUMENT_SLOTS } from "./document-slots";
 
 export class UploadService {
   static async saveSelfie(
@@ -166,6 +167,7 @@ export class UploadService {
       data: {
         employeeId,
         type,
+        slotId: slotId && DOCUMENT_SLOTS[slotId] === type ? slotId : null,
         storedFilename: storagePath,
         originalFilename: targetFilename,
         mimeType: processedMetadata.mimeType,
