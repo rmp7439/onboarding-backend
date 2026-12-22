@@ -17,6 +17,26 @@ export interface ReportActorContext {
   role: string;
 }
 
+function displayDate(date: Date | null | undefined): string {
+  if (!date || !Number.isFinite(date.getTime())) return "N/A";
+  return date.toISOString().slice(0, 10).split("-").reverse().join("-");
+}
+
+function displayUpdateValue(key: string, value: unknown): unknown {
+  if (!["dob", "dateOfBirth", "joiningDate"].includes(key) || typeof value !== "string") return value;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/.exec(value);
+  if (iso) return `${iso[3]}-${iso[2]}-${iso[1]}`;
+  if (/^\d{2}[/ -]\d{2}[/ -]\d{4}$/.test(value)) return value.replace(/[/ ]/g, "-");
+  return value;
+}
+
+function displayDateTime(date: Date): string {
+  return `${displayDate(date)} ${date.toISOString().slice(11, 19)}`;
+}
+
+const excelDate = (date: Date | null | undefined) =>
+  date && Number.isFinite(date.getTime()) ? new Date(date.toISOString().slice(0, 10) + "T00:00:00Z") : "";
+
 const isSupervisorRole = (role?: string) =>
   role === "SUPERVISOR" || role === "USER";
 
@@ -154,7 +174,7 @@ function renderEmployeeProfileLayout(doc: typeof PDFDocument | any, employee: an
     .text(`Application ID: ${employee.id}`)
     .text(`Employee Code: ${employee.employeeCode || "PENDING ASSIGNMENT"}`)
     .text(`Unit / Site: ${employee.unit || "N/A"}`)
-    .text(`Joining Date: ${employee.joiningDate ? employee.joiningDate.toISOString().split("T")[0] : "N/A"}`)
+    .text(`Joining Date: ${displayDate(employee.joiningDate)}`)
     .text(`Status: ${employee.status}`).moveDown();
 
   const addSection = (title: string, data: Record<string, any>) => {
@@ -183,7 +203,7 @@ function renderEmployeeProfileLayout(doc: typeof PDFDocument | any, employee: an
     "Blood Group": formatEnum(employee.bloodGroup),
     "Marital Status": formatEnum(employee.maritalStatus),
     Education: formatEnum(employee.education),
-    "Date of Birth": employee.dateOfBirth.toISOString().split("T")[0],
+    "Date of Birth": displayDate(employee.dateOfBirth),
     "Phone Number": employee.mobile,
   });
 
@@ -251,10 +271,10 @@ function renderUpdateRequestLayout(doc: any, req: any) {
      .font("Helvetica-Bold").text(`Employee Code: `, { continued: true }).font("Helvetica").text(req.employeeCode || "Pending")
      .font("Helvetica-Bold").text(`Employee Name: `, { continued: true }).font("Helvetica").text(`${req.firstName} ${req.surname}`)
      .font("Helvetica-Bold").text(`Unit: `, { continued: true }).font("Helvetica").text(req.Employee?.unit || 'N/A')
-     .font("Helvetica-Bold").text(`Joining Date: `, { continued: true }).font("Helvetica").text(req.Employee?.joiningDate ? req.Employee.joiningDate.toISOString().split('T')[0] : 'N/A')
+     .font("Helvetica-Bold").text(`Joining Date: `, { continued: true }).font("Helvetica").text(displayDate(req.Employee?.joiningDate))
      .font("Helvetica-Bold").text(`Status: `, { continued: true }).font("Helvetica").text(req.status)
      .font("Helvetica-Bold").text(`Category: `, { continued: true }).font("Helvetica").text(req.updateCategory.replace(/_/g, ' '))
-     .font("Helvetica-Bold").text(`Submitted On: `, { continued: true }).font("Helvetica").text(req.createdAt.toISOString().replace('T', ' ').substring(0, 19)).moveDown();
+     .font("Helvetica-Bold").text(`Submitted On: `, { continued: true }).font("Helvetica").text(displayDateTime(req.createdAt)).moveDown();
 
   doc.fontSize(14).font("Helvetica-Bold").fillColor("#2563eb").text("Requested Changes").moveDown(0.5);
   doc.fontSize(10).font("Helvetica").fillColor("#000000");
@@ -262,7 +282,7 @@ function renderUpdateRequestLayout(doc: any, req: any) {
   if (req.updateData) {
     Object.entries(req.updateData).forEach(([key, value]) => {
       if (key === 'description' && !value) return;
-      doc.font("Helvetica-Bold").text(`${key}: `, { continued: true }).font("Helvetica").text(`${value || 'N/A'}`);
+      doc.font("Helvetica-Bold").text(`${key}: `, { continued: true }).font("Helvetica").text(`${displayUpdateValue(key, value) || 'N/A'}`);
     });
   }
 }
@@ -322,15 +342,14 @@ export class ReportService {
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet("Employees");
 
-    const getExcelSafeDate = (dateObj: Date | null | undefined) => dateObj ? new Date(dateObj.getUTCFullYear(), dateObj.getUTCMonth(), dateObj.getUTCDate()) : "";
 
     worksheet.columns = [
       { header: "EMPCODE", key: "empCode", width: 15 },
-      { header: "DOJ", key: "doj", width: 15, style: { numFmt: "dd/mm/yyyy" } },
+      { header: "DOJ", key: "doj", width: 15, style: { numFmt: "dd-mm-yyyy" } },
       { header: "UNIT", key: "unit", width: 20 },
       { header: "NAME AS PER AADHAAR", key: "firstName", width: 30 },
       { header: "F/H NAME", key: "fhName", width: 30 },
-      { header: "DOB", key: "dob", width: 15, style: { numFmt: "dd/mm/yyyy" } },
+      { header: "DOB", key: "dob", width: 15, style: { numFmt: "dd-mm-yyyy" } },
       { header: "AGE", key: "age", width: 10 },
       { header: "AADHAAR NO", key: "aadhaarNo", width: 20 },
       { header: "PAN NO", key: "panNo", width: 15 },
@@ -364,7 +383,7 @@ export class ReportService {
       { header: "LOCAL ADD PINCODE", key: "localPincode", width: 15 },
       { header: "Nominee Name", key: "nomineeName", width: 25 },
       { header: "Nominee Relationship", key: "nomineeRelation", width: 20 },
-      { header: "Nominee DOB", key: "nomineeDob", width: 15, style: { numFmt: "dd/mm/yyyy" } },
+      { header: "Nominee DOB", key: "nomineeDob", width: 15, style: { numFmt: "dd-mm-yyyy" } },
       { header: "Nominee Mobile Number", key: "nomineeMobile", width: 20 },
       { header: "Nominee Percentage", key: "nomineePercentage", width: 20 },
       { header: "Driving Licence Number", key: "drivingLicence", width: 20 },
@@ -403,7 +422,7 @@ export class ReportService {
       { header: "EMP CAT CODE", key: "empCatCode", width: 15 },
       { header: "CompID", key: "compId", width: 15 },
       { header: "Error", key: "error", width: 10 },
-      { header: "APPLICATION DATE", key: "applicationDate", width: 20, style: { numFmt: "dd/mm/yyyy hh:mm:ss" } },
+      { header: "APPLICATION DATE", key: "applicationDate", width: 20, style: { numFmt: "dd-mm-yyyy hh:mm:ss" } },
     ];
     worksheet.getRow(1).font = { bold: true };
 
@@ -441,8 +460,8 @@ export class ReportService {
 
     employees.forEach((emp) => {
       const rowData: any = {
-        empCode: emp.employeeCode || "", doj: getExcelSafeDate(emp.joiningDate), unit: emp.unit || "", firstName: emp.firstName || "",
-        fhName: emp.fatherName || "", dob: getExcelSafeDate(emp.dateOfBirth), age: "", aadhaarNo: emp.aadhaar || "",
+        empCode: emp.employeeCode || "", doj: excelDate(emp.joiningDate), unit: emp.unit || "", firstName: emp.firstName || "",
+        fhName: emp.fatherName || "", dob: excelDate(emp.dateOfBirth), age: "", aadhaarNo: emp.aadhaar || "",
         panNo: emp.pan || "", pfNumber: "", uanNo: emp.uan || "", esiNo: emp.esic || "", mobile: emp.mobile || "",
         accountHolderName: emp.accountHolderName || "", accountNo: emp.accountNumber || "", ifscCode: emp.ifsc || "",
         bankName: emp.bankName || "", micrCode: emp.micr || "", gateNo: "", motherName: emp.motherName || "", ppNo: "",
@@ -536,9 +555,9 @@ export class ReportService {
       { header: 'EMPLOYEE NAME', key: 'name', width: 30 },
       { header: 'UPDATE CATEGORY', key: 'category', width: 25 },
       { header: 'STATUS', key: 'status', width: 15 },
-      { header: 'SUBMITTED DATE', key: 'submittedDate', width: 20, style: { numFmt: 'dd/mm/yyyy hh:mm:ss' } },
+      { header: 'SUBMITTED DATE', key: 'submittedDate', width: 20, style: { numFmt: 'dd-mm-yyyy hh:mm:ss' } },
       { header: 'UNIT', key: 'unit', width: 20 },
-      { header: 'DOJ', key: 'joiningDate', width: 15 },
+      { header: 'DOJ', key: 'joiningDate', width: 15, style: { numFmt: 'dd-mm-yyyy' } },
       { header: 'DETAILS', key: 'details', width: 50 },
     ];
     worksheet.getRow(1).font = { bold: true };
@@ -553,8 +572,8 @@ export class ReportService {
         status: req.status,
         submittedDate: req.createdAt,
         unit: req.Employee?.unit || '',
-        joiningDate: req.Employee?.joiningDate ? req.Employee.joiningDate.toISOString().split('T')[0] : '',
-        details: JSON.stringify(req.updateData),
+        joiningDate: excelDate(req.Employee?.joiningDate),
+        details: JSON.stringify(req.updateData, displayUpdateValue),
       });
     });
 
