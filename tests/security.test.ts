@@ -698,7 +698,7 @@ describe("Security: Live Account Status, Live Role & JWT Verification", () => {
   });
 
   test("refuses startup in production when JWT_SECRET is missing", () => {
-    const envModulePath = path.resolve(__dirname, "../src/config/env");
+    const envModulePath = path.resolve(__dirname, "../dist/config/env.js");
     const result = spawnSync(
       process.execPath,
       ["-e", `require(${JSON.stringify(envModulePath)})`],
