@@ -1,3 +1,4 @@
+import { externalDeliveryAllowed } from '../../config/runtimeIsolation';
 import { prisma } from '../../config/prisma';
 import { logger } from '../../utils/logger';
 
@@ -13,6 +14,10 @@ export class PushService {
         data: { userId, employeeId, type, title, body, data: data || {} }
       });
 
+      if (!externalDeliveryAllowed()) {
+        logger.info("External push suppressed outside production.");
+        return;
+      }
       const tokens = await prisma.userPushToken.findMany({
         where: { userId, active: true }
       });
