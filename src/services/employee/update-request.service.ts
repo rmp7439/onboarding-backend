@@ -14,12 +14,20 @@ export class UpdateRequestAdminService {
     if (filters.category && filters.category !== 'ALL') {
       where.updateCategory = filters.category;
     }
-    if (filters.search) {
-      where.OR = [
-        { employeeCode: { contains: filters.search, mode: 'insensitive' } },
-        { firstName: { contains: filters.search, mode: 'insensitive' } },
-        { surname: { contains: filters.search, mode: 'insensitive' } },
+    const search: string = typeof filters.search === 'string' ? filters.search.trim().replace(/\s+/g, ' ') : '';
+    if (search) {
+      const nameMatches = (value: string) => [
+        { firstName: { contains: value, mode: 'insensitive' } },
+        { surname: { contains: value, mode: 'insensitive' } },
       ];
+      where.OR = [
+        { employeeCode: { contains: search, mode: 'insensitive' } },
+        ...nameMatches(search),
+      ];
+      const words = search.split(' ');
+      if (words.length > 1) {
+        where.OR.push({ AND: words.map(word => ({ OR: nameMatches(word) })) });
+      }
     }
 
     const [total, requests] = await Promise.all([
@@ -114,7 +122,11 @@ export class UpdateRequestAdminService {
         if (updateData.bankName) employeeDataToUpdate.bankName = updateData.bankName;
         if (updateData.accountNumber) employeeDataToUpdate.accountNumber = updateData.accountNumber;
         if (updateData.ifsc) employeeDataToUpdate.ifsc = updateData.ifsc;
-        if (updateData.micr) employeeDataToUpdate.micr = updateData.micr;
+        // An explicit empty MICR clears the old bank's code; older requests
+        // that omitted the field must not overwrite the employee's value.
+        if (updateData.micr === null || typeof updateData.micr === 'string') {
+          employeeDataToUpdate.micr = updateData.micr?.trim() || null;
+        }
       } else if (request.updateCategory === 'MOBILE_NUMBER') {
         employeeDataToUpdate.mobile = updateData.mobile;
       } else if (request.updateCategory === 'AADHAR_DETAILS') {
