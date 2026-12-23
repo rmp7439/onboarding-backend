@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import { UserService } from "../user/user.service";
 import { AppError } from "../../utils/AppError";
+import { resolveDocumentSlot } from "../employee/document-slots";
 
 export interface ReportFilters {
   day?: string;
@@ -36,6 +37,56 @@ function displayDateTime(date: Date): string {
 
 const excelDate = (date: Date | null | undefined) =>
   date && Number.isFinite(date.getTime()) ? new Date(date.toISOString().slice(0, 10) + "T00:00:00Z") : "";
+
+type ReportDocument = {
+  id: string;
+  type: string;
+  slotId?: string | null;
+  originalFilename: string;
+  uploadedAt: Date;
+};
+
+// This is an export-only mapping. Do not change registration/correction slot
+// identities or stored files to accommodate the legacy Other Update aliases.
+function numberedReportDocuments(docs: ReportDocument[], type: "FORM" | "OTHER") {
+  const assigned = new Map<number, ReportDocument>();
+  const legacy: ReportDocument[] = [];
+  const matched = docs.filter(doc => doc.type === type);
+  const slotPattern = type === "FORM" ? /^form_([123])$/i : /^others?_([1-5])$/i;
+  const assign = (slot: string, doc: ReportDocument) => {
+    const number = Number(slotPattern.exec(slot)?.[1]);
+    // The existing Excel template has only three numbered columns per type.
+    if (number >= 1 && number <= 3 && !assigned.has(number)) assigned.set(number, doc);
+  };
+
+  // Explicit metadata always wins, even if an older filename differs.
+  for (const doc of matched) {
+    if (doc.slotId) assign(doc.slotId, doc);
+  }
+  for (const doc of matched) {
+    if (doc.slotId) continue; // Never recycle a known/invalid slot into another column.
+    const resolved = resolveDocumentSlot(doc);
+    // Older approved Other Updates can have a null slot but an exact OTHER_n
+    // suffix in their generated filename (including the fourth/fifth slots).
+    const alias = type === "OTHER" ? /_(others?_[1-5])_(?:[0-9]+_)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$/i.exec(doc.originalFilename)?.[1] : undefined;
+    // Retain support for older timestamp-only numbered filenames without
+    // treating an arbitrary substring in a person's name as slot metadata.
+    const legacyNamedSlot = (type === "FORM" ? /_(form_[123])_[0-9]+\.pdf$/i : /_(others?_[1-5])_[0-9]+\.pdf$/i).exec(doc.originalFilename)?.[1];
+    const slot = resolved || alias || legacyNamedSlot;
+    if (slot) assign(slot, doc);
+    else legacy.push(doc);
+  }
+
+  // Preserve the chronological fallback for genuinely unidentified legacy
+  // files, but only in slots not occupied by an identified file.
+  legacy.sort((a, b) => new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime());
+  for (let number = 1; number <= 3; number++) {
+    if (assigned.has(number)) continue;
+    const doc = legacy.shift();
+    if (doc) assigned.set(number, doc);
+  }
+  return assigned;
+}
 
 const isSupervisorRole = (role?: string) =>
   role === "SUPERVISOR" || role === "USER";
@@ -457,18 +508,7 @@ export class ReportService {
       { type: "FORM", slotId: "form_3", linkText: "Form 3" },
     ];
 
-    const getDocHyperlink = (docs: any[], type: string, label: string, slotId?: string) => {
-      const matchedDocs = docs.filter((d) => d.type === type);
-      let doc;
-      if (slotId) {
-        doc = matchedDocs.find((d) => d.originalFilename.toUpperCase().includes(`_${slotId.toUpperCase()}_`));
-        if (!doc) {
-          const legacyDocs = matchedDocs.filter((d) => !/_FORM_[123]_|_OTHERS_[123]_/i.test(d.originalFilename));
-          legacyDocs.sort((a, b) => new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime());
-          const index = slotId.endsWith("1") ? 0 : slotId.endsWith("2") ? 1 : slotId.endsWith("3") ? 2 : -1;
-          doc = legacyDocs[index];
-        }
-      } else { doc = matchedDocs[0]; }
+    const getDocHyperlink = (doc: ReportDocument | undefined, label: string) => {
       if (doc) return { text: `View ${label}`, hyperlink: `${baseUrl}/reports/document/${doc.id}/download` };
       return "Not Uploaded";
     };
@@ -494,9 +534,16 @@ export class ReportService {
         pfDed: "", esiDed: "", lwfDed: "", ptaxDed: "", clientCode: "", unitCode: "", deptCode: "", designationCode: "", empCatCode: "",
         compId: "", error: "", applicationDate: emp.uploadedAt ? new Date(emp.uploadedAt) : ""
       };
+      const numbered = {
+        FORM: numberedReportDocuments(emp.documents, "FORM"),
+        OTHER: numberedReportDocuments(emp.documents, "OTHER"),
+      };
       excelDocMappings.forEach((dt) => {
         const key = dt.slotId ? `doc_${dt.type}_${dt.slotId}` : `doc_${dt.type}`;
-        rowData[key] = getDocHyperlink(emp.documents, dt.type, dt.linkText, dt.slotId);
+        const doc = dt.slotId && (dt.type === "FORM" || dt.type === "OTHER")
+          ? numbered[dt.type].get(Number(dt.slotId.slice(-1)))
+          : emp.documents.find(d => d.type === dt.type);
+        rowData[key] = getDocHyperlink(doc, dt.linkText);
       });
       worksheet.addRow(rowData);
     });
