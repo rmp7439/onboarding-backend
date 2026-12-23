@@ -182,7 +182,7 @@ export class UserService {
   static async assignUnits(userId: string, unitIds: string[], actor: ActorContext) {
     const user = await prisma.user.findUnique({ 
       where: { id: userId },
-      include: { units: { include: { unit: true } } }
+      select: { id: true, name: true, units: { select: { unit: true } } }
     });
     
     if (!user) throw new Error("User not found.");
@@ -200,10 +200,17 @@ export class UserService {
 
     const updatedUser = await prisma.user.findUnique({
       where: { id: userId },
-      include: {
-        units: {
-          select: { unit: true },
-        },
+      // Return only public user fields (never the password hash).
+      select: {
+        id: true,
+        userId: true,
+        name: true,
+        mobile: true,
+        active: true,
+        isProtected: true,
+        createdAt: true,
+        updatedAt: true,
+        units: { select: { unit: true } },
       },
     });
 
