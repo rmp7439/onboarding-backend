@@ -52,26 +52,53 @@ const DOC_TYPES = [
   { type: "FORM", label: "Forms" },
 ];
 
+// Validate calendar selections before constructing Date objects: JavaScript
+// otherwise silently rolls impossible dates into the following month.
+function reportDateRange(filters: ReportFilters): { gte: Date; lt: Date } | undefined {
+  const { year, month, day } = filters;
+  const present = (value: unknown) => value !== undefined && value !== "";
+  const invalid = () => new AppError("Invalid report date filter. Select a valid calendar date.", 400);
+  if (!present(year)) {
+    if (present(month) || present(day)) throw invalid();
+    return undefined;
+  }
+  if (typeof year !== "string" || !/^\d{4}$/.test(year)) throw invalid();
+  const y = Number(year);
+  if (y < 1000 || y > 9999) throw invalid();
+
+  if (!present(month)) {
+    if (present(day)) throw invalid();
+    return { gte: new Date(y, 0, 1), lt: new Date(y + 1, 0, 1) };
+  }
+  if (typeof month !== "string" || !/^\d{1,2}$/.test(month)) throw invalid();
+  const m = Number(month) - 1;
+  if (m < 0 || m > 11) throw invalid();
+
+  if (!present(day)) {
+    return { gte: new Date(y, m, 1), lt: new Date(y, m + 1, 1) };
+  }
+  if (typeof day !== "string" || !/^\d{1,2}$/.test(day)) throw invalid();
+  const d = Number(day);
+  if (d < 1 || d > new Date(y, m + 1, 0).getDate()) throw invalid();
+  return { gte: new Date(y, m, d), lt: new Date(y, m, d + 1) };
+}
+
+function addWorksheetNavigation(worksheet: ExcelJS.Worksheet) {
+  worksheet.views = [{ state: "frozen", ySplit: 1 }];
+  worksheet.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: worksheet.rowCount, column: worksheet.columnCount },
+  };
+}
+
 async function buildReportFilter(
   filters: ReportFilters,
   user?: ReportActorContext,
 ) {
   const where: any = {};
 
-  if (filters.year) {
-    const year = parseInt(filters.year, 10);
-    if (filters.month) {
-      const month = parseInt(filters.month, 10) - 1;
-      if (filters.day) {
-        const day = parseInt(filters.day, 10);
-        where.joiningDate = { gte: new Date(year, month, day), lt: new Date(year, month, day + 1) };
-      } else {
-        where.joiningDate = { gte: new Date(year, month, 1), lt: new Date(year, month + 1, 1) };
-      }
-    } else {
-      where.joiningDate = { gte: new Date(year, 0, 1), lt: new Date(year + 1, 0, 1) };
-    }
-  }
+  const range = reportDateRange(filters);
+  if (range) where.joiningDate = range;
 
   if (user && isSupervisorRole(user.role)) {
     if (filters.userId && filters.userId !== user.id) {
@@ -125,20 +152,8 @@ async function buildReportFilter(
 async function buildUpdateRequestFilter(filters: ReportFilters) {
   const where: any = {};
 
-  if (filters.year) {
-    const year = parseInt(filters.year, 10);
-    if (filters.month) {
-      const month = parseInt(filters.month, 10) - 1;
-      if (filters.day) {
-        const day = parseInt(filters.day, 10);
-        where.createdAt = { gte: new Date(year, month, day), lt: new Date(year, month, day + 1) };
-      } else {
-        where.createdAt = { gte: new Date(year, month, 1), lt: new Date(year, month + 1, 1) };
-      }
-    } else {
-      where.createdAt = { gte: new Date(year, 0, 1), lt: new Date(year + 1, 0, 1) };
-    }
-  }
+  const range = reportDateRange(filters);
+  if (range) where.createdAt = range;
 
   if (filters.unit && filters.userId) {
     const user = await prisma.user.findUnique({
@@ -485,6 +500,7 @@ export class ReportService {
       });
       worksheet.addRow(rowData);
     });
+    addWorksheetNavigation(worksheet);
     const buffer = await workbook.xlsx.writeBuffer();
     return Buffer.from(buffer as ArrayBuffer);
   }
@@ -577,6 +593,7 @@ export class ReportService {
       });
     });
 
+    addWorksheetNavigation(worksheet);
     const buffer = await workbook.xlsx.writeBuffer();
     return Buffer.from(buffer as ArrayBuffer);
   }
