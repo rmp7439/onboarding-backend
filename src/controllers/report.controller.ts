@@ -2,8 +2,6 @@ import { Request, Response } from "express";
 import { ReportService } from "../services/reporting/report.service";
 import { prisma } from "../config/prisma";
 import { StorageService } from "../services/storage/storage.service";
-import { PDFDocument } from "pdf-lib";
-import axios from "axios";
 import { mergeEmployeeDocumentsHelper } from "./download.controller";
 import { EmployeeService } from "../services/employee/employee.service";
 import { AppError } from "../utils/AppError";
@@ -28,6 +26,11 @@ export const exportExcel = async (
 
     res.send(buffer);
   } catch (error: any) {
+    if (error instanceof AppError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
+
     res
       .status(500)
       .json({ success: false, error: "Failed to generate Excel report." });
@@ -163,6 +166,11 @@ export const downloadReportDocument = async (
       orderBy: { uploadedAt: "asc" },
     });
 
+    if (allDocs.length === 0) {
+      res.status(404).json({ success: false, error: "Document not found." });
+      return;
+    }
+
     if (allDocs.length === 1) {
       const signedUrl = await StorageService.getSignedUrl(
         allDocs[0].storedFilename,
@@ -171,35 +179,8 @@ export const downloadReportDocument = async (
       return;
     }
 
-    const mergedPdf = await PDFDocument.create();
-
-    for (const doc of allDocs) {
-      try {
-        const signedUrl = await StorageService.getSignedUrl(doc.storedFilename);
-        const response = await axios.get(signedUrl, {
-          responseType: "arraybuffer",
-        });
-
-        const pdfToMerge = await PDFDocument.load(response.data);
-        const copiedPages = await mergedPdf.copyPages(
-          pdfToMerge,
-          pdfToMerge.getPageIndices(),
-        );
-
-        copiedPages.forEach((page) => {
-          mergedPdf.addPage(page);
-        });
-      } catch (err) {
-        console.error(`[ERROR] Failed to process document ID ${doc.id}`);
-        res
-          .status(500)
-          .send("Corrupted source document encountered. Cannot generate PDF.");
-        return;
-      }
-    }
-
-    const mergedPdfBytes = await mergedPdf.save();
-    const pdfBuffer = Buffer.from(mergedPdfBytes);
+    // Use the same slot-aware merge as the admin viewer and ALL-document export.
+    const pdfBuffer = await mergeEmployeeDocumentsHelper(allDocs);
 
     const safeName =
       `${anchorDoc.employee.firstName} ${anchorDoc.employee.surname}`
@@ -239,6 +220,11 @@ export const downloadBulkPdf = async (
 
     res.send(buffer);
   } catch (error: any) {
+    if (error instanceof AppError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
+
     res
       .status(500)
       .json({ success: false, error: "Failed to generate Bulk PDF report." });
@@ -305,7 +291,13 @@ export const exportUpdatesExcel = async (req: Request, res: Response): Promise<v
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", `attachment; filename="Update_Requests_${new Date().toISOString().split("T")[0]}.xlsx"`);
     res.send(buffer);
-  } catch (error: any) { res.status(500).json({ success: false, error: "Failed to generate Excel report." }); }
+  } catch (error: any) {
+    if (error instanceof AppError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
+    res.status(500).json({ success: false, error: "Failed to generate Excel report." });
+  }
 };
 
 export const getReportUpdates = async (req: Request, res: Response): Promise<void> => {
@@ -313,7 +305,13 @@ export const getReportUpdates = async (req: Request, res: Response): Promise<voi
     const filters = req.query;
     const updates = await ReportService.getFilteredUpdateRequests(filters);
     res.status(200).json({ success: true, data: updates });
-  } catch (error: any) { res.status(500).json({ success: false, error: "Failed to fetch update requests." }); }
+  } catch (error: any) {
+    if (error instanceof AppError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
+    res.status(500).json({ success: false, error: "Failed to fetch update requests." });
+  }
 };
 
 export const downloadUpdatePdf = async (req: Request, res: Response): Promise<void> => {
@@ -339,5 +337,11 @@ export const downloadUpdatesBulkPdf = async (req: Request, res: Response): Promi
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="Update_Requests_Bulk.pdf"`);
     res.send(buffer);
-  } catch (error: any) { res.status(500).json({ success: false, error: "Failed to generate Bulk PDF report." }); }
+  } catch (error: any) {
+    if (error instanceof AppError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
+    res.status(500).json({ success: false, error: "Failed to generate Bulk PDF report." });
+  }
 };

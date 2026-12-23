@@ -27,6 +27,28 @@ type EmployeeWithRejectReason = Employee & {
   rejectReason?: string | null;
 };
 
+// Preserve the original single-field searches, and match each word of a
+// multi-word name across the first-name and surname fields.
+function employeeSearchFilters(query: string, includeAadhaar = false): Prisma.EmployeeWhereInput[] {
+  const normalized = query.trim().replace(/\s+/g, " ");
+  const nameMatches = (value: string): Prisma.EmployeeWhereInput[] => [
+    { firstName: { contains: value, mode: "insensitive" } },
+    { surname: { contains: value, mode: "insensitive" } },
+  ];
+  const filters: Prisma.EmployeeWhereInput[] = [
+    ...nameMatches(normalized),
+    { employeeCode: { contains: normalized, mode: "insensitive" } },
+    { mobile: { contains: normalized } },
+  ];
+  if (includeAadhaar) filters.push({ aadhaar: { contains: normalized } });
+
+  const words = normalized.split(" ");
+  if (words.length > 1) {
+    filters.push({ AND: words.map(word => ({ OR: nameMatches(word) })) });
+  }
+  return filters;
+}
+
 // File references are server-owned; only upload services may assign them.
 function rejectStorageFields(data: object) {
   for (const key of ["selfieFilename", "selfieMimeType", "selfieSize", "documents", "UpdateRequest", "id"]) {
@@ -476,14 +498,9 @@ export class EmployeeService {
   }
 
   static async searchEmployees(query: string, user?: RequestUserContext) {
+    if (!query.trim()) return [];
     const where: Prisma.EmployeeWhereInput = {
-      OR: [
-        { firstName: { contains: query, mode: "insensitive" } },
-        { surname: { contains: query, mode: "insensitive" } },
-        { employeeCode: { contains: query, mode: "insensitive" } },
-        { mobile: { contains: query } },
-        { aadhaar: { contains: query } },
-      ],
+      OR: employeeSearchFilters(query, true),
     };
 
     if (user && isSupervisorRole(user.role)) {
@@ -538,13 +555,8 @@ export class EmployeeService {
 
     const where: Prisma.EmployeeWhereInput = {};
 
-    if (searchQuery) {
-      where.OR = [
-        { firstName: { contains: searchQuery, mode: "insensitive" } },
-        { surname: { contains: searchQuery, mode: "insensitive" } },
-        { employeeCode: { contains: searchQuery, mode: "insensitive" } },
-        { mobile: { contains: searchQuery } },
-      ];
+    if (searchQuery?.trim()) {
+      where.OR = employeeSearchFilters(searchQuery);
     }
 
     return prisma.employee.findMany({
