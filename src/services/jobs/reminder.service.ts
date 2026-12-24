@@ -90,7 +90,6 @@ export class ReminderService {
         },
       });
 
-      const utcStr = now.toISOString();
       const istStr = new Intl.DateTimeFormat("en-CA", {
         timeZone: "Asia/Kolkata",
         year: "numeric", month: "2-digit", day: "2-digit",
@@ -98,7 +97,7 @@ export class ReminderService {
         hour12: false,
       }).format(now).replace(", ", " ");
 
-      logger.info(`Daily reminder trigger received.\nUTC: ${utcStr}\nIST: ${istStr}\nExecution date: ${istDateStr}`);
+      logger.info(`Daily reminder trigger received.\nIST: ${istStr}\nExecution date: ${istDateStr}`);
 
       const emailResult = await EmailService.sendAdminNotification(
         "Pending Onboarding Applications — Daily Reminder",

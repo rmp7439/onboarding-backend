@@ -134,7 +134,7 @@ test("Excel numbered document links use explicit slots and generated slot suffix
   const expectLink = (row, label, id) => {
     const actual = value(row, label);
     if (!id) assert.equal(actual, "Not Uploaded", label);
-    else assert.equal(actual.hyperlink, "https://synthetic.invalid/reports/document/" + id + "/download", label);
+    else assert.equal(actual.hyperlink, "https://synthetic.invalid/reports/document/" + id, label);
   };
   const expected = [
     [null, "form2", null, null, null, null],
@@ -152,6 +152,6 @@ test("Excel numbered document links use explicit slots and generated slot suffix
     expectLink(n + 2, ["FORM 1 DOC", "FORM 2 DOC", "FORM 3 DOC", "OTHER 1 DOC", "OTHER 2 DOC", "OTHER 3 DOC"][i], id)));
   expectLink(9, "AADHAAR DOC", "aadhaar");
   expectLink(9, "PAN DOC", "pan");
-  assert.equal(value(4, "ALL DOCUMENTS").hyperlink, "https://synthetic.invalid/reports/document/alias2/all/download");
+  assert.equal(value(4, "ALL DOCUMENTS").hyperlink, "https://synthetic.invalid/reports/document/alias2/all");
   assert.deepEqual(samples, original, "export must not mutate employee documents");
 });

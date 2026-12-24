@@ -1,3 +1,4 @@
+import { formatIstTimestamp } from "../../utils/ist";
 import { prisma } from "../../config/prisma";
 import { Employee, EmployeeStatus, Prisma } from "@prisma/client";
 import {
@@ -344,7 +345,7 @@ export class EmployeeService {
 
     EmailService.sendAdminNotification(
       `New Employee Update Request — ${employee.employeeCode || "Pending"} — ${updateType.replace(/_/g, " ")}`,
-      `Employee Name: ${employee.firstName} ${employee.surname}\nEmployee Code: ${employee.employeeCode || "Pending"}\nUpdate Type: ${updateType.replace(/_/g, " ")}\nRequest ID: ${updateRequest.id}\nSubmitted At: ${new Date().toISOString()}\n\nPlease review this request in the Admin portal Updates section.`,
+      `Employee Name: ${employee.firstName} ${employee.surname}\nEmployee Code: ${employee.employeeCode || "Pending"}\nUpdate Type: ${updateType.replace(/_/g, " ")}\nRequest ID: ${updateRequest.id}\nSubmitted At: ${formatIstTimestamp(new Date())}\n\nPlease review this request in the Admin portal Updates section.`,
     ).catch((e) => logger.error("Admin notification email failed", e));
 
     return { employeeId: employee.id, updateRequestId: updateRequest.id };
@@ -530,29 +531,7 @@ export class EmployeeService {
   }
 
   static async getAllEmployees(searchQuery?: string): Promise<(Employee & { createdBy: { name: string } | null })[]> {
-    const devUnit = await prisma.unit.findUnique({
-      where: { name: "Development" },
-    });
-    if (!devUnit) {
-      throw new Error("Development Unit not found in the database.");
-    }
-
-    await prisma.employee.updateMany({
-      where: {
-        OR: [
-          { unit: null },
-          { unit: "" },
-          { unit: "N/A" },
-          { unit: "Developer" },
-          { unit: "Demo Unit A" },
-          { unit: "Demo Unit B" },
-        ],
-      },
-      data: {
-        unit: devUnit.name,
-      },
-    });
-
+    // Listing/searching employees must never normalize or mutate legacy records.
     const where: Prisma.EmployeeWhereInput = {};
 
     if (searchQuery?.trim()) {
