@@ -71,7 +71,7 @@ test("police station appears exactly between permanent city and state, and unrel
   assert.equal(value(2, "PERMANENT ADD POLICE STATION"), sample.permanentPoliceStation);
   assert.equal(value(2, "EMPCODE"), sample.employeeCode);
   assert.equal(value(2, "APPLICATION NO"), sample.id);
-  assert.equal(value(2, "AADHAAR DOC").hyperlink, "https://example.invalid/reports/document/synthetic-doc/download");
-  assert.equal(value(2, "ALL DOCUMENTS").hyperlink, "https://example.invalid/reports/document/synthetic-doc/all/download");
-  assert.deepEqual(value(2, "APPLICATION DATE"), sample.uploadedAt);
+  assert.equal(value(2, "AADHAAR DOC").hyperlink, "https://example.invalid/reports/document/synthetic-doc");
+  assert.equal(value(2, "ALL DOCUMENTS").hyperlink, "https://example.invalid/reports/document/synthetic-doc/all");
+  assert.deepEqual(value(2, "APPLICATION DATE"), new Date(sample.uploadedAt.getTime() + 19800000));
 });

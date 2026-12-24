@@ -1,3 +1,4 @@
+import { formatIstTimestamp, istWallClock, IST_OFFSET_MS } from "../../utils/ist";
 import { prisma } from "../../config/prisma";
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
@@ -32,7 +33,7 @@ function displayUpdateValue(key: string, value: unknown): unknown {
 }
 
 function displayDateTime(date: Date): string {
-  return `${displayDate(date)} ${date.toISOString().slice(11, 19)}`;
+  return formatIstTimestamp(date);
 }
 
 const excelDate = (date: Date | null | undefined) =>
@@ -105,7 +106,7 @@ const DOC_TYPES = [
 
 // Validate calendar selections before constructing Date objects: JavaScript
 // otherwise silently rolls impossible dates into the following month.
-function reportDateRange(filters: ReportFilters): { gte: Date; lt: Date } | undefined {
+function reportDateRange(filters: ReportFilters, timestamp = false): { gte: Date; lt: Date } | undefined {
   const { year, month, day } = filters;
   const present = (value: unknown) => value !== undefined && value !== "";
   const invalid = () => new AppError("Invalid report date filter. Select a valid calendar date.", 400);
@@ -117,21 +118,24 @@ function reportDateRange(filters: ReportFilters): { gte: Date; lt: Date } | unde
   const y = Number(year);
   if (y < 1000 || y > 9999) throw invalid();
 
+  // Joining dates are calendar dates stored at UTC midnight, not instants.
+  // Submission timestamps instead use the midnight-to-midnight IST business day.
+  const boundary = (month: number, day: number) => new Date(Date.UTC(y, month, day) - (timestamp ? IST_OFFSET_MS : 0));
   if (!present(month)) {
     if (present(day)) throw invalid();
-    return { gte: new Date(y, 0, 1), lt: new Date(y + 1, 0, 1) };
+    return { gte: boundary(0, 1), lt: boundary(12, 1) };
   }
   if (typeof month !== "string" || !/^\d{1,2}$/.test(month)) throw invalid();
   const m = Number(month) - 1;
   if (m < 0 || m > 11) throw invalid();
 
   if (!present(day)) {
-    return { gte: new Date(y, m, 1), lt: new Date(y, m + 1, 1) };
+    return { gte: boundary(m, 1), lt: boundary(m + 1, 1) };
   }
   if (typeof day !== "string" || !/^\d{1,2}$/.test(day)) throw invalid();
   const d = Number(day);
-  if (d < 1 || d > new Date(y, m + 1, 0).getDate()) throw invalid();
-  return { gte: new Date(y, m, d), lt: new Date(y, m, d + 1) };
+  if (d < 1 || d > new Date(Date.UTC(y, m + 1, 0)).getUTCDate()) throw invalid();
+  return { gte: boundary(m, d), lt: boundary(m, d + 1) };
 }
 
 function addWorksheetNavigation(worksheet: ExcelJS.Worksheet) {
@@ -203,7 +207,7 @@ async function buildReportFilter(
 async function buildUpdateRequestFilter(filters: ReportFilters) {
   const where: any = {};
 
-  const range = reportDateRange(filters);
+  const range = reportDateRange(filters, true);
   if (range) where.createdAt = range;
 
   if (filters.unit && filters.userId) {
@@ -232,6 +236,15 @@ async function buildUpdateRequestFilter(filters: ReportFilters) {
   }
 
   return where;
+}
+
+// Export links contain only a document identifier, never credentials or signed URLs.
+function reportDocumentLink(baseUrl: string, id: string, all = false, legacyApi = false): string {
+  const base = baseUrl.replace(/\/+$/, "");
+  const encoded = encodeURIComponent(id);
+  return legacyApi
+    ? `${base}/reports/document/${encoded}${all ? "/all" : ""}/download`
+    : `${base}/reports/document/${encoded}${all ? "/all" : ""}`;
 }
 
 function renderEmployeeProfileLayout(doc: typeof PDFDocument | any, employee: any, baseUrl: string) {
@@ -321,7 +334,7 @@ function renderEmployeeProfileLayout(doc: typeof PDFDocument | any, employee: an
     const docItem = employee.documents.find((d: any) => d.type === dt.type);
     doc.fontSize(10).font("Helvetica").fillColor("#000000").text(`${index + 1}. ${dt.label}: `, { continued: true });
     if (docItem) {
-      doc.fillColor("#2563eb").text(`View ${dt.label}`, { link: `${baseUrl}/reports/document/${docItem.id}/download`, underline: true });
+      doc.fillColor("#2563eb").text(`View ${dt.label}`, { link: reportDocumentLink(baseUrl, docItem.id), underline: true });
     } else {
       doc.fillColor("#6b7280").text("Not Uploaded", { underline: false });
     }
@@ -401,6 +414,7 @@ export class ReportService {
     filters: ReportFilters,
     baseUrl: string,
     user?: ReportActorContext,
+    legacyApi = false,
   ): Promise<Buffer> {
     const where = await buildReportFilter(filters, user);
     const employees = await prisma.employee.findMany({ where, orderBy: { uploadedAt: "desc" }, include: { documents: true } });
@@ -509,7 +523,7 @@ export class ReportService {
     ];
 
     const getDocHyperlink = (doc: ReportDocument | undefined, label: string) => {
-      if (doc) return { text: `View ${label}`, hyperlink: `${baseUrl}/reports/document/${doc.id}/download` };
+      if (doc) return { text: `View ${label}`, hyperlink: reportDocumentLink(baseUrl, doc.id, false, legacyApi) };
       return "Not Uploaded";
     };
 
@@ -529,10 +543,10 @@ export class ReportService {
         nomineePercentage: 100, policeStation: emp.permanentPoliceStation || "", drivingLicence: emp.drivingLicence || "",
         education: emp.education ? emp.education.replace(/_/g, " ").replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase()) : "",
         maritalStatus: emp.maritalStatus ? emp.maritalStatus.charAt(0).toUpperCase() + emp.maritalStatus.slice(1).toLowerCase() : "",
-        aadhaarStateCode: "", doc_ALL: emp.documents && emp.documents.length > 0 ? { text: "View All Documents", hyperlink: `${baseUrl}/reports/document/${emp.documents[0].id}/all/download` } : "Not Uploaded",
+        aadhaarStateCode: "", doc_ALL: emp.documents && emp.documents.length > 0 ? { text: "View All Documents", hyperlink: reportDocumentLink(baseUrl, emp.documents[0].id, true, legacyApi) } : "Not Uploaded",
         status2: emp.status || "", additionalCol1: "Processed", applicationNo: emp.id || "", clientEmpId: "", bankCode: "", payMode: "", weeklyOff: "",
         pfDed: "", esiDed: "", lwfDed: "", ptaxDed: "", clientCode: "", unitCode: "", deptCode: "", designationCode: "", empCatCode: "",
-        compId: "", error: "", applicationDate: emp.uploadedAt ? new Date(emp.uploadedAt) : ""
+        compId: "", error: "", applicationDate: emp.uploadedAt ? istWallClock(emp.uploadedAt) : ""
       };
       const numbered = {
         FORM: numberedReportDocuments(emp.documents, "FORM"),
@@ -633,7 +647,7 @@ export class ReportService {
         name: `${req.firstName} ${req.surname}`.trim(),
         category: req.updateCategory.replace(/_/g, ' '),
         status: req.status,
-        submittedDate: req.createdAt,
+        submittedDate: istWallClock(req.createdAt),
         unit: req.Employee?.unit || '',
         joiningDate: excelDate(req.Employee?.joiningDate),
         details: JSON.stringify(req.updateData, displayUpdateValue),

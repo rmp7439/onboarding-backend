@@ -1,3 +1,4 @@
+import { istDateKey } from "../utils/ist";
 import { Request, Response } from "express";
 import { ReportService } from "../services/reporting/report.service";
 import { prisma } from "../config/prisma";
@@ -6,13 +7,26 @@ import { mergeEmployeeDocumentsHelper } from "./download.controller";
 import { EmployeeService } from "../services/employee/employee.service";
 import { AppError } from "../utils/AppError";
 
+// The report viewer is an authenticated admin SPA route. Configure a different
+// deployment via ADMIN_PORTAL_URL; never trust the request Host/Origin for links.
+function adminPortalUrl(): string {
+  const candidate = process.env.ADMIN_PORTAL_URL || (process.env.NODE_ENV === "production"
+    ? "https://onboarding-admin-one.vercel.app" : "http://localhost:5173");
+  const url = new URL(candidate);
+  if ((url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))
+      || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("Invalid ADMIN_PORTAL_URL configuration");
+  }
+  return url.origin;
+}
+
 export const exportExcel = async (
   req: Request,
   res: Response,
 ): Promise<void> => {
   try {
     const filters = req.query;
-    const baseUrl = `${req.protocol}://${req.get("host")}/api`;
+    const baseUrl = adminPortalUrl();
     const buffer = await ReportService.exportExcel(filters, baseUrl);
 
     res.setHeader(
@@ -21,7 +35,7 @@ export const exportExcel = async (
     );
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="Employee_Report_${new Date().toISOString().split("T")[0]}.xlsx"`,
+      `attachment; filename="Employee_Report_${istDateKey()}.xlsx"`,
     );
 
     res.send(buffer);
@@ -45,7 +59,7 @@ export const exportMobileExcel = async (
     const filters = req.query;
     const user = (req as any).user;
     const baseUrl = `${req.protocol}://${req.get("host")}/api`;
-    const buffer = await ReportService.exportExcel(filters, baseUrl, user);
+    const buffer = await ReportService.exportExcel(filters, baseUrl, user, true);
 
     res.setHeader(
       "Content-Type",
@@ -53,7 +67,7 @@ export const exportMobileExcel = async (
     );
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="Mobile_Report_${new Date().toISOString().split("T")[0]}.xlsx"`,
+      `attachment; filename="Mobile_Report_${istDateKey()}.xlsx"`,
     );
 
     res.send(buffer);
@@ -75,7 +89,7 @@ export const downloadPdf = async (
 ): Promise<void> => {
   try {
     const id = req.params.id as string;
-    const baseUrl = `${req.protocol}://${req.get("host")}/api`;
+    const baseUrl = adminPortalUrl();
     const buffer = await ReportService.generateEmployeePdf(id, baseUrl);
 
     res.setHeader("Content-Type", "application/pdf");
@@ -171,7 +185,7 @@ export const downloadReportDocument = async (
       return;
     }
 
-    if (allDocs.length === 1) {
+    if (allDocs.length === 1 && req.query?.format !== "pdf") {
       const signedUrl = await StorageService.getSignedUrl(
         allDocs[0].storedFilename,
       );
@@ -190,6 +204,7 @@ export const downloadReportDocument = async (
     const safeType = anchorDoc.type.toUpperCase().replace(/\s+/g, "_");
     const filename = `${safeName}_${safeType}.pdf`;
 
+    res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `inline; filename="${filename}"`);
     res.setHeader("Content-Length", pdfBuffer.length.toString());
@@ -209,7 +224,7 @@ export const downloadBulkPdf = async (
 ): Promise<void> => {
   try {
     const filters = req.query;
-    const baseUrl = `${req.protocol}://${req.get("host")}/api`;
+    const baseUrl = adminPortalUrl();
     const buffer = await ReportService.generateBulkPdf(filters, baseUrl);
 
     res.setHeader("Content-Type", "application/pdf");
@@ -268,6 +283,7 @@ export const downloadAllReportDocuments = async (
         .replace(/\s+/g, "_");
     const filename = `${safeName}_ALL.pdf`;
 
+    res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("Content-Length", pdfBuffer.length.toString());
@@ -285,11 +301,11 @@ export const downloadAllReportDocuments = async (
 export const exportUpdatesExcel = async (req: Request, res: Response): Promise<void> => {
   try {
     const filters = req.query;
-    const baseUrl = `${req.protocol}://${req.get("host")}/api`;
+    const baseUrl = adminPortalUrl();
     const buffer = await ReportService.exportUpdatesExcel(filters, baseUrl);
 
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.setHeader("Content-Disposition", `attachment; filename="Update_Requests_${new Date().toISOString().split("T")[0]}.xlsx"`);
+    res.setHeader("Content-Disposition", `attachment; filename="Update_Requests_${istDateKey()}.xlsx"`);
     res.send(buffer);
   } catch (error: any) {
     if (error instanceof AppError) {
@@ -317,7 +333,7 @@ export const getReportUpdates = async (req: Request, res: Response): Promise<voi
 export const downloadUpdatePdf = async (req: Request, res: Response): Promise<void> => {
   try {
     const id = req.params.id as string;
-    const baseUrl = `${req.protocol}://${req.get("host")}/api`;
+    const baseUrl = adminPortalUrl();
     const buffer = await ReportService.generateUpdatePdf(id, baseUrl);
 
     res.setHeader("Content-Type", "application/pdf");
@@ -331,7 +347,7 @@ export const downloadUpdatePdf = async (req: Request, res: Response): Promise<vo
 export const downloadUpdatesBulkPdf = async (req: Request, res: Response): Promise<void> => {
   try {
     const filters = req.query;
-    const baseUrl = `${req.protocol}://${req.get("host")}/api`;
+    const baseUrl = adminPortalUrl();
     const buffer = await ReportService.generateUpdatesBulkPdf(filters, baseUrl);
 
     res.setHeader("Content-Type", "application/pdf");

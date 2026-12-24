@@ -108,7 +108,7 @@ test("name search works across fields, trims spaces, retains exact existing sear
   const others = [{ ...employee, id: "other", unit: "Site B" }, { ...employee, id: "wrong", surname: "Shah", aadhaar: null, employeeCode: "OTHER", mobile: "000" }];
   const rows = [employee, ...others];
   mock(t, prisma.unit, "findUnique", async () => ({ name: "Development" }));
-  mock(t, prisma.employee, "updateMany", async () => ({ count: 0 }));
+  mock(t, prisma.employee, "updateMany", async () => assert.fail("Employee listing must be read-only"));
   mock(t, prisma.employee, "findMany", async ({ where }) => rows.filter(row => matches(row, where)));
   mock(t, UserService, "getUserUnitNames", async () => ["Site A"]);
   for (const search of ["Rajesh Kumar", "  rajesh   KUMAR ", "EMP-1050", "9876543210"]) {
@@ -127,15 +127,15 @@ test("valid report dates preserve year/month/day semantics for both report types
   mock(t, prisma.employee, "findMany", async ({ where }) => { empWhere = where; return []; });
   mock(t, prisma.updateRequest, "findMany", async ({ where }) => { updateWhere = where; return []; });
   for (const [filter, expected] of [
-    [{ year: "2024", month: "02", day: "29" }, { gte: new Date(2024,1,29), lt: new Date(2024,2,1) }],
-    [{ year: "2026", month: "12" }, { gte: new Date(2026,11,1), lt: new Date(2027,0,1) }],
-    [{ year: "2026" }, { gte: new Date(2026,0,1), lt: new Date(2027,0,1) }],
+    [{ year: "2024", month: "02", day: "29" }, { gte: new Date(Date.UTC(2024,1,29)), lt: new Date(Date.UTC(2024,2,1)) }],
+    [{ year: "2026", month: "12" }, { gte: new Date(Date.UTC(2026,11,1)), lt: new Date(Date.UTC(2027,0,1)) }],
+    [{ year: "2026" }, { gte: new Date(Date.UTC(2026,0,1)), lt: new Date(Date.UTC(2027,0,1)) }],
     [{ year: "", month: "", day: "" }, undefined],
   ]) {
     await ReportService.getFilteredEmployees(filter);
     await ReportService.getFilteredUpdateRequests(filter);
     assert.deepEqual(empWhere.joiningDate, expected);
-    assert.deepEqual(updateWhere.createdAt, expected);
+    assert.deepEqual(updateWhere.createdAt, expected && { gte: new Date(expected.gte.getTime() - 19800000), lt: new Date(expected.lt.getTime() - 19800000) });
   }
 });
 test("invalid calendar filters return 400 from all report controllers without querying", async t => {
@@ -194,4 +194,64 @@ test("both Excel reports freeze the top row and filter every column including da
     }
     rows = [];
   }
+});
+
+test("admin report portal returns PDF for an isolated slot without exposing a storage link; auth and legacy redirect are preserved", async t => {
+  const doc = { id: "one", type: "FORM", slotId: "form_1", employeeId: "e", employee,
+    storedFilename: "one.pdf", mimeType: "application/pdf", uploadedAt: new Date(100) };
+  const pdf = await PDFDocument.create(); pdf.addPage([123, 300]);
+  const bytes = await pdf.save();
+  let reads = 0;
+  mock(t, prisma.document, "findUnique", async () => doc);
+  mock(t, prisma.document, "findMany", async ({where}) => {
+    assert.equal(where.id, "one"); return [doc];
+  });
+  mock(t, StorageService, "getSignedUrl", async () => { reads++; return "https://synthetic.invalid/private"; });
+  mock(t, axios, "get", async () => ({ data: bytes }));
+  const res = response();
+  await controller.downloadReportDocument({ params: { docId: "one" }, query: {format:"pdf"}, user: admin }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.location, undefined);
+  assert.equal(res.headers["Cache-Control"], "private, no-store");
+  assert.equal(res.headers["Content-Type"], "application/pdf");
+  assert.equal((await PDFDocument.load(res.body)).getPage(0).getWidth(), 123);
+  const { authenticateToken } = require("../dist/middleware/auth.middleware");
+  const unauth = response();
+  await authenticateToken({headers:{}}, unauth, () => assert.fail("unauthenticated request reached controller"));
+  assert.equal(unauth.statusCode, 401);
+  assert.equal(reads, 1);
+  mock(t, UserService, "getUserUnitNames", async () => ["Other Site"]);
+  const denied = response();
+  await controller.downloadReportDocument({ params: {docId:"one"}, query:{format:"pdf"}, user:supervisor }, denied);
+  assert.equal(denied.statusCode, 403);
+  assert.equal(reads, 1);
+});
+
+test("admin Excel uses configured trusted portal, not incoming host, and never includes auth or storage URL", async t => {
+  const old = process.env.ADMIN_PORTAL_URL;
+  process.env.ADMIN_PORTAL_URL = "https://portal.example.invalid";
+  t.after(() => old === undefined ? delete process.env.ADMIN_PORTAL_URL : process.env.ADMIN_PORTAL_URL = old);
+  mock(t, prisma.employee, "findMany", async () => [{...employee, documents:[{
+    id:"doc", type:"PAN", slotId:"pan_main", originalFilename:"scan.pdf", uploadedAt:new Date(1),
+    storedFilename:"private/path"
+  }]}]);
+  const res = response();
+  await controller.exportExcel({query:{}, protocol:"https", get:() => "unexpected.example.invalid"}, res);
+  assert.equal(res.statusCode,200);
+  const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(res.body);
+  const sheet=workbook.getWorksheet("Employees");
+  const link=label=>sheet.getRow(2).getCell(sheet.getRow(1).values.indexOf(label)).value.hyperlink;
+  assert.equal(link("PAN DOC"),"https://portal.example.invalid/reports/document/doc");
+  assert.equal(link("ALL DOCUMENTS"),"https://portal.example.invalid/reports/document/doc/all");
+});
+
+test("IST update report includes exactly the Indian business day, independent of server timezone", async t => {
+  const samples = [
+    "2026-12-23T18:29:59.999Z", "2026-12-23T18:30:00Z",
+    "2026-12-24T18:29:59.999Z", "2026-12-24T18:30:00Z",
+  ].map(value => ({createdAt: new Date(value)}));
+  mock(t, prisma.updateRequest, "findMany", async ({where}) =>
+    samples.filter(row => row.createdAt >= where.createdAt.gte && row.createdAt < where.createdAt.lt));
+  const actual = await ReportService.getFilteredUpdateRequests({year:"2026", month:"12", day:"24"});
+  assert.deepEqual(actual, samples.slice(1,3));
 });

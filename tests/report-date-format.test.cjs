@@ -7,7 +7,7 @@ const { prisma } = require("../dist/config/prisma");
 const { ReportService } = require("../dist/services/reporting/report.service");
 const joiningDate = new Date("2026-12-22T00:00:00.000Z");
 const dateOfBirth = new Date("2000-02-29T00:00:00.000Z");
-const uploadedAt = new Date("2026-12-22T13:15:16.000Z");
+const uploadedAt = new Date("2026-12-22T20:15:16.000Z");
 const employee = {id:"synthetic", firstName:"Test", surname:"User", joiningDate,dateOfBirth,uploadedAt,documents:[]};
 const request = {id:"synthetic-update", employeeId:"synthetic", firstName:"Test", surname:"User", updateCategory:"AADHAR_DETAILS", createdAt:uploadedAt, status:"PENDING", Employee:employee, updateData:{dob:"2000-02-29", description:"Keep 2026-12-22 as text"}};
 async function cells(bytes, sheetName) {
@@ -22,7 +22,7 @@ test("employee export retains real Excel date values and uses hyphenated formats
   const cell = await cells(await ReportService.exportExcel({}, "https://example.invalid"), "Employees");
   assert.equal(cell("Nominee DOB").numFmt, "dd-mm-yyyy");
   assert.equal(cell("Nominee DOB").value ?? "", "");
-  for (const [key, value] of [["DOJ",joiningDate], ["DOB",dateOfBirth], ["APPLICATION DATE",uploadedAt]]) {
+  for (const [key, value] of [["DOJ",joiningDate], ["DOB",dateOfBirth], ["APPLICATION DATE",new Date("2026-12-23T01:45:16.000Z")]]) {
     assert.deepEqual(cell(key).value, value);
     assert.equal(cell(key).numFmt, key === "APPLICATION DATE" ? "dd-mm-yyyy hh:mm:ss" : "dd-mm-yyyy");
   }
@@ -33,7 +33,7 @@ test("update export uses real dates, retains times and only formats named date f
   const cell = await cells(await ReportService.exportUpdatesExcel({}, "https://example.invalid"), "Update Requests");
   assert.deepEqual(cell("DOJ").value, joiningDate);
   assert.equal(cell("DOJ").numFmt, "dd-mm-yyyy");
-  assert.deepEqual(cell("SUBMITTED DATE").value, uploadedAt);
+  assert.deepEqual(cell("SUBMITTED DATE").value, new Date("2026-12-23T01:45:16.000Z"));
   assert.equal(cell("SUBMITTED DATE").numFmt, "dd-mm-yyyy hh:mm:ss");
   assert.deepEqual(JSON.parse(cell("DETAILS").value), {dob:"29-02-2000", description:request.updateData.description});
   assert.equal(request.updateData.dob, "2000-02-29");
@@ -58,7 +58,7 @@ test("single and bulk PDFs render hyphenated dates", {skip: require("node:child_
   for (const buffer of [await ReportService.generateUpdatePdf("r","https://example.invalid"), await ReportService.generateUpdatesBulkPdf({}, "https://example.invalid")]) {
     const text = extract(buffer);
     assert.match(text, /Joining Date:\s*22-12-2026/);
-    assert.match(text, /Submitted On:\s*22-12-2026 13:15:16/);
+    assert.match(text, /Submitted On:\s*23-12-2026 01:45:16 IST/);
     assert.match(text, /dob:\s*29-02-2000/);
   }
 });
